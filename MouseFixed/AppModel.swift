@@ -47,6 +47,7 @@ final class AppModel {
     @ObservationIgnored private var tap: EventTap?
     private let scroller: SmoothScroller
     private let buttonHandler: ButtonHandler
+    private let undeclaredButtons = UndeclaredButtonReader()
 
     init() {
         // The format of all saved settings. A later version reads this to convert old settings.
@@ -118,6 +119,7 @@ final class AppModel {
             } else {
                 startTap()
             }
+            undeclaredButtons.start()
             newStatus = tap == nil ? .failed : .running
         }
         if status != newStatus {
@@ -150,5 +152,6 @@ final class AppModel {
         tap = nil
         scroller.stop()
         buttonHandler.reset()
+        undeclaredButtons.stop()
     }
 }
