@@ -128,18 +128,13 @@ private struct ButtonPrompt: View {
         model.captureButton { button in
             let free = model.buttons.freePresses(for: button)
             // The right and middle buttons keep their normal click unless the user decides otherwise.
-            guard let press = button <= 2 && free.contains(.hold) ? .hold : free.first else {
+            guard let press = free.first(where: { $0 != .click || button > 2 }) ?? free.first else {
                 fullButton = Trigger(button: button, press: .click).buttonName
                 wait()
                 return
             }
-            let action: Action =
-                switch button {
-                case 3: .back
-                case 4: .forward
-                default: .missionControl
-                }
-            model.buttons.assignments.append(.init(trigger: Trigger(button: button, press: press), action: action))
+            let trigger = Trigger(button: button, press: press)
+            model.buttons.assignments.append(.init(trigger: trigger, action: trigger.suggestedAction))
             dismiss()
         }
     }
@@ -205,6 +200,10 @@ extension Trigger.Press {
         case .click: "Click"
         case .doubleClick: "Double click"
         case .hold: "Hold"
+        case .dragUp: "Hold and drag up"
+        case .dragDown: "Hold and drag down"
+        case .dragLeft: "Hold and drag left"
+        case .dragRight: "Hold and drag right"
         }
     }
 }

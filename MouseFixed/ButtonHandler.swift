@@ -45,7 +45,13 @@ final class ButtonHandler: Sendable {
             let isHidden = update { $0.release(button, at: CACurrentMediaTime()) }
             return !isHidden
         case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            if state.withLock({ $0.engine.isHiding(button) }) {
+            let distance = SIMD2(
+                event.getDoubleValueField(.mouseEventDeltaX), event.getDoubleValueField(.mouseEventDeltaY))
+            let isHidden = update { engine in
+                let isHidden = engine.isHiding(button)
+                return (isHidden, isHidden ? engine.move(button, by: distance, at: CACurrentMediaTime()) : [])
+            }
+            if isHidden {
                 // Apps never saw the press, so for them this is a plain move.
                 event.type = .mouseMoved
             }

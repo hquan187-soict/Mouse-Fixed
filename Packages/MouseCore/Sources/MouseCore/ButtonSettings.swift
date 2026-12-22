@@ -1,7 +1,10 @@
 /// What the user does with a button. Buttons are numbered from 0 like in macOS: 0 left, 1 right, 2 middle.
 public struct Trigger: Codable, Hashable, Sendable {
     public enum Press: String, Codable, CaseIterable, Sendable {
-        case click, doubleClick, hold
+        case click
+        /// The button is held while the mouse moves.
+        case dragUp, dragDown, dragLeft, dragRight
+        case hold, doubleClick
     }
 
     public var button: Int
@@ -10,6 +13,18 @@ public struct Trigger: Codable, Hashable, Sendable {
     public init(button: Int, press: Press) {
         self.button = button
         self.press = press
+    }
+
+    /// Dragging sideways moves the Spaces along with the mouse, like fingers on a trackpad.
+    public var suggestedAction: Action {
+        switch (press, button) {
+        case (.dragDown, _): .appExpose
+        case (.dragLeft, _): .spaceRight
+        case (.dragRight, _): .spaceLeft
+        case (.click, 3): .back
+        case (.click, 4): .forward
+        default: .missionControl
+        }
     }
 }
 
@@ -50,6 +65,16 @@ public struct ButtonSettings: Codable, Equatable, Sendable {
     public var assignments: [Assignment] = []
 
     public init() {}
+
+    /// What a new user starts with. A plain click of the middle button still works as usual.
+    public static var initial: ButtonSettings {
+        var settings = ButtonSettings()
+        settings.assignments = [Trigger.Press.dragUp, .dragDown, .dragLeft, .dragRight].map {
+            let trigger = Trigger(button: 2, press: $0)
+            return Assignment(trigger: trigger, action: trigger.suggestedAction)
+        }
+        return settings
+    }
 
     /// The left button never has actions, so nobody can lock themselves out of the Mac.
     public func actions(for button: Int) -> [Trigger.Press: Action] {

@@ -160,3 +160,56 @@ private func makeEngine(_ actions: [Trigger.Press: Action], button: Int = 3) -> 
     #expect(try JSONDecoder().decode(ButtonSettings.self, from: Data(json.utf8)) == expected)
     #expect(try JSONDecoder().decode(ButtonSettings.self, from: JSONEncoder().encode(expected)) == expected)
 }
+
+private let drags: [Trigger.Press: Action] = [
+    .dragUp: .missionControl, .dragDown: .appExpose, .dragLeft: .spaceRight, .dragRight: .spaceLeft,
+]
+
+@Test(arguments: [
+    (SIMD2(0.0, -10.0), Action.missionControl), (SIMD2(0, 10), .appExpose),
+    (SIMD2(-10, 0), .spaceRight), (SIMD2(10, 0), .spaceLeft),
+    // Diagonal drags follow the longer axis.
+    (SIMD2(6, -10), .missionControl), (SIMD2(-10, 7), .spaceRight),
+])
+func dragRunsOncePerPress(step: SIMD2<Double>, action: Action) {
+    var engine = makeEngine(drags, button: 2)
+    _ = engine.press(2, at: 0)
+    let effects = (1...20).flatMap { engine.move(2, by: step, at: Double($0) * 0.01) }
+    #expect(effects == [.run(action)])
+    // Going back does not run a second action.
+    #expect((1...20).flatMap { _ in engine.move(2, by: -2 * step, at: 1) } == [])
+    let release = engine.release(2, at: 2)
+    #expect(release.isHidden)
+    #expect(release.effects == [])
+}
+
+@Test func shakyClickIsStillAClick() {
+    var engine = makeEngine(drags, button: 2)
+    _ = engine.press(2, at: 0)
+    for step in 0..<50 {
+        #expect(engine.move(2, by: SIMD2(step % 2 == 0 ? 15 : -15, 0.5), at: 0.01) == [])
+    }
+    #expect(engine.release(2, at: 0.2).effects == [.click(button: 2)])
+}
+
+@Test func dragInAFreeDirectionDoesNothing() {
+    var engine = makeEngine([.dragUp: .missionControl], button: 2)
+    _ = engine.press(2, at: 0)
+    #expect(engine.move(2, by: SIMD2(100, 0), at: 0.1) == [])
+    #expect(engine.release(2, at: 0.2).effects == [])
+}
+
+@Test func movingDoesNotDisturbAButtonWithoutDrags() {
+    var engine = makeEngine([.click: .back, .hold: .missionControl])
+    _ = engine.press(3, at: 0)
+    #expect(engine.move(3, by: SIMD2(100, 0), at: 0.1) == [])
+    #expect(engine.release(3, at: 0.2).effects == [.run(.back)])
+}
+
+@Test func dragStartsOverAfterAMissedRelease() {
+    var engine = makeEngine(drags, button: 2)
+    _ = engine.press(2, at: 0)
+    _ = engine.move(2, by: SIMD2(30, 0), at: 0.1)
+    _ = engine.press(2, at: 5)
+    #expect(engine.move(2, by: SIMD2(30, 0), at: 5.1) == [])
+}

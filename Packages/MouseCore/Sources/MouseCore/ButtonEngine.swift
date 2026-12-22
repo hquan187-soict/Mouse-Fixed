@@ -1,4 +1,4 @@
-/// Tells clicks, double clicks and holds apart, and decides which button events other apps may see.
+/// Tells clicks, double clicks, holds and drags apart, and decides which button events other apps may see.
 ///
 /// A press is either hidden completely or not at all, so no app ever sees half of one.
 public struct ButtonEngine: Sendable {
@@ -9,8 +9,8 @@ public struct ButtonEngine: Sendable {
     }
 
     private enum State {
-        /// The button is down and could still become a click, a double click or a hold.
-        case pressed(at: Double)
+        /// The button is down and could still become anything. `moved` is how far the mouse went since, down and right positive.
+        case pressed(at: Double, moved: SIMD2<Double> = .zero)
         /// The first click is over and a second one may follow.
         case released(deadline: Double)
         /// The action already ran. Only the release is left to hide.
@@ -19,6 +19,8 @@ public struct ButtonEngine: Sendable {
 
     /// How long a button stays down before it counts as a hold.
     private static let holdTime = 0.4
+    /// How far the mouse moves before a press counts as a drag. Less is a shaky click.
+    private static let dragDistance = 40.0
 
     public var settings = ButtonSettings()
     /// The longest time between the starts of two clicks of a double click.
@@ -65,7 +67,7 @@ public struct ButtonEngine: Sendable {
     public mutating func release(_ button: Int, at time: Double) -> (isHidden: Bool, effects: [Effect]) {
         var effects = advance(to: time)
         guard isHiding(button) else { return (false, effects) }
-        if case .pressed(let start) = states.removeValue(forKey: button) {
+        if case .pressed(let start, _) = states.removeValue(forKey: button) {
             let deadline = start + doubleClickTime
             if settings.actions(for: button)[.doubleClick] != nil, time < deadline {
                 states[button] = .released(deadline: deadline)
@@ -74,6 +76,26 @@ public struct ButtonEngine: Sendable {
             }
         }
         return (true, effects)
+    }
+
+    /// Follows the mouse while a button is down. The first direction that goes far enough counts, and only once per press.
+    public mutating func move(_ button: Int, by distance: SIMD2<Double>, at time: Double) -> [Effect] {
+        var effects = advance(to: time)
+        let actions = settings.actions(for: button)
+        guard case .pressed(let start, var moved) = states[button],
+            !Set(actions.keys).isDisjoint(with: [.dragUp, .dragDown, .dragLeft, .dragRight])
+        else { return effects }
+        moved += distance
+        let isSideways = abs(moved.x) > abs(moved.y)
+        guard abs(isSideways ? moved.x : moved.y) >= Self.dragDistance else {
+            states[button] = .pressed(at: start, moved: moved)
+            return effects
+        }
+        states[button] = .done
+        let direction: Trigger.Press =
+            isSideways ? (moved.x > 0 ? .dragRight : .dragLeft) : (moved.y > 0 ? .dragDown : .dragUp)
+        effects += actions[direction].map { [.run($0)] } ?? []
+        return effects
     }
 
     /// Hides the current press of a button without running an action.
@@ -108,7 +130,7 @@ public struct ButtonEngine: Sendable {
 
     private func deadline(of button: Int, _ state: State) -> Double? {
         switch state {
-        case .pressed(let start): settings.actions(for: button)[.hold] == nil ? nil : start + Self.holdTime
+        case .pressed(let start, _): settings.actions(for: button)[.hold] == nil ? nil : start + Self.holdTime
         case .released(let deadline): deadline
         case .done: nil
         }

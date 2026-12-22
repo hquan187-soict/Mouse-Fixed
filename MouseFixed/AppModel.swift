@@ -54,7 +54,7 @@ final class AppModel {
         let scroll = Self.load(ScrollSettings.self, forKey: Self.scrollKey) ?? ScrollSettings()
         self.scroll = scroll
         scroller = SmoothScroller(settings: scroll)
-        let buttons = Self.load(ButtonSettings.self, forKey: Self.buttonsKey) ?? ButtonSettings()
+        let buttons = Self.load(ButtonSettings.self, forKey: Self.buttonsKey) ?? .initial
         self.buttons = buttons
         buttonHandler = ButtonHandler(settings: buttons, runner: SystemActionRunner())
 
