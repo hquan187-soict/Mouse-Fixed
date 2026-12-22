@@ -17,6 +17,8 @@ final class EventTap: @unchecked Sendable {
         .rightMouseDown, .rightMouseUp, .rightMouseDragged,
         .otherMouseDown, .otherMouseUp, .otherMouseDragged,
     ]
+    /// Many events, so only for people who drag with a key.
+    static let dragKeyEventTypes: [CGEventType] = [.mouseMoved, .flagsChanged, .keyDown]
 
     private let onEvent: Handler
     private let onDisabled: @Sendable () -> Void
@@ -26,11 +28,12 @@ final class EventTap: @unchecked Sendable {
     /// Returns nil when macOS refuses the tap, usually because the permission is missing.
     /// Both closures run on the tap thread and must return quickly: the mouse waits for them.
     /// `onDisabled` means that macOS paused the tap, so some events never reached `onEvent`.
-    init?(onDisabled: @escaping @Sendable () -> Void, onEvent: @escaping Handler) {
+    init?(watchesDragKey: Bool, onDisabled: @escaping @Sendable () -> Void, onEvent: @escaping Handler) {
         self.onDisabled = onDisabled
         self.onEvent = onEvent
 
-        let mask = Self.eventTypes.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        let types = Self.eventTypes + (watchesDragKey ? Self.dragKeyEventTypes : [])
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard
             let port = CGEvent.tapCreate(
                 tap: .cgSessionEventTap,

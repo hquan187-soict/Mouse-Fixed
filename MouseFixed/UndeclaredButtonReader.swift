@@ -22,6 +22,8 @@ final class UndeclaredButtonReader {
         deinit { buffer.deallocate() }
     }
 
+    /// Called when any mouse disconnects, because it can't release its buttons any more.
+    var onDisconnect: (() -> Void)?
     private var manager: IOHIDManager?
     private var mice: [IOHIDDevice: Mouse] = [:]
 
@@ -38,7 +40,11 @@ final class UndeclaredButtonReader {
         }, context)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, { context, _, _, device in
             nonisolated(unsafe) let (context, device) = (context, device)
-            MainActor.assumeIsolated { UndeclaredButtonReader.from(context)?.remove(device) }
+            MainActor.assumeIsolated {
+                let reader = UndeclaredButtonReader.from(context)
+                reader?.remove(device)
+                reader?.onDisconnect?()
+            }
         }, context)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
     }

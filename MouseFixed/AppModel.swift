@@ -35,6 +35,12 @@ final class AppModel {
         didSet {
             Self.save(buttons, forKey: Self.buttonsKey)
             buttonHandler.apply(buttons)
+            updatePause()
+            if (oldValue.dragKey == nil) != (buttons.dragKey == nil) {
+                // The tap only sees the events it was made for.
+                stopTap()
+                refresh()
+            }
         }
     }
 
@@ -47,6 +53,7 @@ final class AppModel {
     @ObservationIgnored private var tap: EventTap?
     private let scroller: SmoothScroller
     private let buttonHandler: ButtonHandler
+    private let swiper = DockSwiper()
     private let undeclaredButtons = UndeclaredButtonReader()
 
     init() {
@@ -57,7 +64,7 @@ final class AppModel {
         scroller = SmoothScroller(settings: scroll)
         let buttons = Self.load(ButtonSettings.self, forKey: Self.buttonsKey) ?? .initial
         self.buttons = buttons
-        buttonHandler = ButtonHandler(settings: buttons, runner: SystemActionRunner())
+        buttonHandler = ButtonHandler(settings: buttons, runner: SystemActionRunner(), swiper: swiper)
 
         // Polling is the only way to notice both a new grant and a revoked one: macOS sends no public notification.
         // `.common` keeps it running while the menu is open.
@@ -72,12 +79,30 @@ final class AppModel {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        // The release of the button would be missed, which leaves the screen halfway between two Spaces.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [buttonHandler] _ in buttonHandler.reset() }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [buttonHandler] _ in buttonHandler.reset() }
 
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updatePause() }
+        }
+        undeclaredButtons.onDisconnect = buttonHandler.reset
+
+        updatePause()
         refresh()
         if status == .needsPermission {
             Permission.request()
         }
     }
+
+    /// Whether this macOS lets the screen follow a drag.
+    var canFollowMouse: Bool { swiper != nil }
 
     /// Waits for the next mouse button instead of using it. The left button still works as usual.
     func captureButton(_ handler: @escaping @MainActor (Int) -> Void) {
@@ -86,6 +111,11 @@ final class AppModel {
 
     func cancelCapture() {
         buttonHandler.capture(nil)
+    }
+
+    private func updatePause() {
+        let app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        buttonHandler.setPaused(app.map(buttons.ignoredApps.contains) ?? false)
     }
 
     private static func save(_ settings: some Encodable, forKey key: String) {
@@ -132,9 +162,11 @@ final class AppModel {
         let scroller = scroller
         let buttonHandler = buttonHandler
         let handle: EventTap.Handler = { scroller.handle($0, $1) && buttonHandler.handle($0, $1) }
+        let watchesDragKey = buttons.dragKey != nil
         #if DEBUG
         let log = eventLog
-        tap = EventTap(onDisabled: buttonHandler.reset) { type, event in
+        tap = EventTap(watchesDragKey: watchesDragKey, onDisabled: buttonHandler.reset) { type, event in
+            guard !EventTap.dragKeyEventTypes.contains(type) else { return handle(type, event) }
             let sample = EventSample(type: type, event: event)
             DispatchQueue.main.async { log.append(sample) }
             return handle(type, event)
@@ -143,7 +175,7 @@ final class AppModel {
             DispatchQueue.main.async { self?.isEnabled = false }
         }
         #else
-        tap = EventTap(onDisabled: buttonHandler.reset, onEvent: handle)
+        tap = EventTap(watchesDragKey: watchesDragKey, onDisabled: buttonHandler.reset, onEvent: handle)
         #endif
     }
 

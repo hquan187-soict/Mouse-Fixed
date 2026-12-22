@@ -23,6 +23,23 @@ struct ButtonsSection: View {
             }
             Button("Add…") { prompt = .button }
                 .disabled(model.status != .running)
+            Toggle(isOn: $model.buttons.followsMouse) {
+                Text("Follow the mouse")
+                Text(
+                    model.canFollowMouse
+                        ? "While you drag, Spaces, Mission Control and App Exposé move with your hand, like on a trackpad. If this stops working after a macOS update, turn it off."
+                        : "This version of macOS doesn't support it.")
+            }
+            .disabled(!model.canFollowMouse)
+            Picker(selection: $model.buttons.dragKey) {
+                Text("Off").tag(ButtonSettings.ModifierKey?.none)
+                ForEach(ButtonSettings.ModifierKey.allCases, id: \.self) { key in
+                    Text(key.title).tag(Optional(key))
+                }
+            } label: {
+                Text("Drag with a key")
+                Text("Hold the key and move the mouse, without pressing a button. It does the same as dragging with the middle button.")
+            }
         } header: {
             Text("Mouse buttons")
         } footer: {
@@ -97,12 +114,47 @@ struct ButtonsSection: View {
     }
 
     private func chooseApp(for trigger: Trigger) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(filePath: "/Applications")
-        if panel.runModal() == .OK, let url = panel.url {
+        if let url = URL.chooseApp() {
             setAction(.openApp(path: url.path(percentEncoded: false)), for: trigger)
         }
+    }
+}
+
+/// The part of the settings with the apps that use the mouse buttons in their own way.
+struct IgnoredAppsSection: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        Section {
+            ForEach(model.buttons.ignoredApps, id: \.self) { app in
+                HStack {
+                    Text(name(of: app))
+                    Spacer()
+                    Button("Remove", systemImage: "minus.circle") {
+                        model.buttons.ignoredApps.removeAll { $0 == app }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
+            }
+            Button("Add App…", action: add)
+        } header: {
+            Text("Ignored apps")
+        } footer: {
+            Text("In these apps every button works as usual. Add apps that need the middle button themselves, such as Blender.")
+        }
+    }
+
+    private func add() {
+        guard let url = URL.chooseApp(), let app = Bundle(url: url)?.bundleIdentifier,
+            !model.buttons.ignoredApps.contains(app)
+        else { return }
+        model.buttons.ignoredApps.append(app)
+    }
+
+    /// An app that is no longer installed only has its identifier.
+    private func name(of app: String) -> String {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: app)?.deletingPathExtension().lastPathComponent ?? app
     }
 }
 
@@ -181,6 +233,27 @@ private struct PromptLayout<Message: View>: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(24)
         .frame(width: 360)
+    }
+}
+
+extension URL {
+    @MainActor
+    fileprivate static func chooseApp() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(filePath: "/Applications")
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+extension ButtonSettings.ModifierKey {
+    fileprivate var title: String {
+        switch self {
+        case .option: "⌥ Option"
+        case .control: "⌃ Control"
+        case .shift: "⇧ Shift"
+        case .command: "⌘ Command"
+        }
     }
 }
 

@@ -6,11 +6,47 @@ public struct ButtonEngine: Sendable {
         case run(Action)
         /// The user made a plain click that has no action, but it was hidden while waiting. Send it again.
         case click(button: Int)
+        case swipe(Swipe)
+    }
+
+    /// One step of a drag that the screen follows.
+    public struct Swipe: Equatable, Sendable {
+        public enum Phase: Sendable {
+            case began, changed
+            /// Let go: the screen goes the rest of the way.
+            case ended
+            /// Pulled back, barely moved or interrupted: the screen returns to where it was.
+            case cancelled
+        }
+
+        public var action: Action
+        public var phase: Phase
+        /// 0 is the start and 1 is all the way. Sideways it can go below 0, towards the opposite Space.
+        public var progress: Double
+    }
+
+    private struct Follow {
+        /// Where the previous move events went, to tell at release if the hand was pulling back.
+        static let memory = 0.05
+
+        let action: Action
+        let isSideways: Bool
+        /// 1 when the drag goes right or down, -1 when it goes left or up.
+        let sign: Double
+        var distance = 0.0
+        var recent: [(time: Double, distance: Double)] = []
+
+        /// Going all the way takes less hand movement than the width of a screen.
+        var progress: Double {
+            isSideways ? min(max(distance / 500, -1), 1) : min(max(distance / 350, 0), 1)
+        }
     }
 
     private enum State {
         /// The button is down and could still become anything. `moved` is how far the mouse went since, down and right positive.
         case pressed(at: Double, moved: SIMD2<Double> = .zero)
+        /// The screen follows the mouse.
+        case following(Follow)
         /// The first click is over and a second one may follow.
         case released(deadline: Double)
         /// The action already ran. Only the release is left to hide.
@@ -21,10 +57,16 @@ public struct ButtonEngine: Sendable {
     private static let holdTime = 0.4
     /// How far the mouse moves before a press counts as a drag. Less is a shaky click.
     private static let dragDistance = 40.0
+    /// The same for a drag that the screen follows. It starts early because nothing is final until the button is up.
+    private static let followDistance = 15.0
 
     public var settings = ButtonSettings()
     /// The longest time between the starts of two clicks of a double click.
     public var doubleClickTime = 0.5
+    /// Turn off when the Mac can't move the screen step by step.
+    public var canFollow = false
+    /// New presses go to other apps as they are.
+    public var isPaused = false
     /// Only buttons whose events are being hidden.
     private var states: [Int: State] = [:]
 
@@ -35,9 +77,13 @@ public struct ButtonEngine: Sendable {
         states.compactMap { deadline(of: $0.key, $0.value) }.min()
     }
 
+    public var isFollowing: Bool {
+        states.values.contains { if case .following = $0 { true } else { false } }
+    }
+
     public func isHiding(_ button: Int) -> Bool {
         switch states[button] {
-        case .pressed, .done: true
+        case .pressed, .following, .done: true
         case .released, nil: false
         }
     }
@@ -45,7 +91,7 @@ public struct ButtonEngine: Sendable {
     /// Call `isHiding` afterwards to learn if other apps may see the event.
     public mutating func press(_ button: Int, at time: Double) -> [Effect] {
         var effects = advance(to: time)
-        let actions = settings.actions(for: button)
+        let actions = isPaused ? [:] : settings.actions(for: button)
         if case .released = states[button] {
             // `advance` has already removed a click that waited too long.
             states[button] = .done
@@ -67,13 +113,25 @@ public struct ButtonEngine: Sendable {
     public mutating func release(_ button: Int, at time: Double) -> (isHidden: Bool, effects: [Effect]) {
         var effects = advance(to: time)
         guard isHiding(button) else { return (false, effects) }
-        if case .pressed(let start, _) = states.removeValue(forKey: button) {
+        switch states.removeValue(forKey: button) {
+        case .following(let follow):
+            let speed = follow.recent.filter { time - $0.time <= Follow.memory }.reduce(0) { $0 + $1.distance }
+            let isPulledBack = speed * follow.distance < 0
+            let isShaky = abs(follow.distance) < Self.dragDistance - Self.followDistance
+            effects.append(
+                .swipe(
+                    Swipe(
+                        action: follow.action, phase: isPulledBack || isShaky ? .cancelled : .ended,
+                        progress: follow.progress)))
+        case .pressed(let start, _):
             let deadline = start + doubleClickTime
             if settings.actions(for: button)[.doubleClick] != nil, time < deadline {
                 states[button] = .released(deadline: deadline)
             } else {
                 effects.append(click(button))
             }
+        default:
+            break
         }
         return (true, effects)
     }
@@ -82,19 +140,38 @@ public struct ButtonEngine: Sendable {
     public mutating func move(_ button: Int, by distance: SIMD2<Double>, at time: Double) -> [Effect] {
         var effects = advance(to: time)
         let actions = settings.actions(for: button)
+        if case .following(var follow) = states[button] {
+            let step = (follow.isSideways ? distance.x : distance.y) * follow.sign
+            follow.distance += step
+            follow.recent = follow.recent.filter { time - $0.time <= Follow.memory } + [(time, step)]
+            states[button] = .following(follow)
+            effects.append(.swipe(Swipe(action: follow.action, phase: .changed, progress: follow.progress)))
+            return effects
+        }
         guard case .pressed(let start, var moved) = states[button],
             !Set(actions.keys).isDisjoint(with: [.dragUp, .dragDown, .dragLeft, .dragRight])
         else { return effects }
         moved += distance
         let isSideways = abs(moved.x) > abs(moved.y)
-        guard abs(isSideways ? moved.x : moved.y) >= Self.dragDistance else {
+        let along = isSideways ? moved.x : moved.y
+        let direction: Trigger.Press = isSideways ? (along > 0 ? .dragRight : .dragLeft) : (along > 0 ? .dragDown : .dragUp)
+        let action = actions[direction]
+        if let action, canFollow, settings.followsMouse, action.canFollow {
+            guard abs(along) >= Self.followDistance else {
+                states[button] = .pressed(at: start, moved: moved)
+                return effects
+            }
+            states[button] = .following(Follow(action: action, isSideways: isSideways, sign: along > 0 ? 1 : -1))
+            // macOS ignores a swipe that begins without a direction, so it can't begin at exactly 0.
+            effects.append(.swipe(Swipe(action: action, phase: .began, progress: 0.001)))
+            return effects
+        }
+        guard abs(along) >= Self.dragDistance else {
             states[button] = .pressed(at: start, moved: moved)
             return effects
         }
         states[button] = .done
-        let direction: Trigger.Press =
-            isSideways ? (moved.x > 0 ? .dragRight : .dragLeft) : (moved.y > 0 ? .dragDown : .dragUp)
-        effects += actions[direction].map { [.run($0)] } ?? []
+        effects += action.map { [.run($0)] } ?? []
         return effects
     }
 
@@ -119,9 +196,17 @@ public struct ButtonEngine: Sendable {
         return effects
     }
 
-    /// Forgets every press, for when events may have been missed.
-    public mutating func reset() {
-        states = [:]
+    /// Forgets every press, for when events may have been missed. The effects put back a screen that is halfway.
+    public mutating func reset() -> [Effect] {
+        defer { states = [:] }
+        return states.keys.sorted().flatMap { cancel($0) }
+    }
+
+    /// Makes the rest of a press do nothing, up to and including the release.
+    public mutating func cancel(_ button: Int) -> [Effect] {
+        guard isHiding(button), let state = states.updateValue(.done, forKey: button), case .following(let follow) = state
+        else { return [] }
+        return [.swipe(Swipe(action: follow.action, phase: .cancelled, progress: follow.progress))]
     }
 
     private func click(_ button: Int) -> Effect {
@@ -132,7 +217,17 @@ public struct ButtonEngine: Sendable {
         switch state {
         case .pressed(let start, _): settings.actions(for: button)[.hold] == nil ? nil : start + Self.holdTime
         case .released(let deadline): deadline
-        case .done: nil
+        case .following, .done: nil
+        }
+    }
+}
+
+extension Action {
+    /// Actions that macOS can show step by step.
+    fileprivate var canFollow: Bool {
+        switch self {
+        case .missionControl, .appExpose, .spaceLeft, .spaceRight: true
+        default: false
         }
     }
 }

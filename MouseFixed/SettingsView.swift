@@ -1,9 +1,12 @@
 import MouseCore
+import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
     @Bindable var model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var loginProblem: String?
 
     var body: some View {
         Form {
@@ -11,6 +14,13 @@ struct SettingsView: View {
             LabeledContent("Status", value: model.status.message)
             if model.status == .needsPermission {
                 Button("Grant Permission…") { openWindow(id: WindowID.permission) }
+            }
+
+            Toggle(isOn: Binding(get: { opensAtLogin }, set: setOpensAtLogin)) {
+                Text("Open at login")
+                if let loginProblem {
+                    Text(loginProblem)
+                }
             }
 
             Section {
@@ -36,8 +46,27 @@ struct SettingsView: View {
             }
 
             ButtonsSection(model: model)
+            IgnoredAppsSection(model: model)
         }
         .formStyle(.grouped)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            opensAtLogin = SMAppService.mainApp.status == .enabled
+        }
         .frame(width: 520, height: 620)
+    }
+
+    private func setOpensAtLogin(_ isOn: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            try isOn ? service.register() : service.unregister()
+            loginProblem = nil
+        } catch {
+            loginProblem = error.localizedDescription
+        }
+        if service.status == .requiresApproval {
+            loginProblem = "Allow Mouse Fixed in System Settings > General > Login Items."
+        }
+        // The user can also change this in System Settings, so macOS has the last word.
+        opensAtLogin = service.status == .enabled
     }
 }
