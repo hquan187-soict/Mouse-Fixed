@@ -1,0 +1,45 @@
+# macOS
+.DS_Store
+
+# Xcode
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.xcresult
+*.moved-aside
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# San pham build
+*.app
+*.dmg
+*.dSYM/
+*.dSYM.zip
+*.pkg
+*.xcarchive
+*.zip
+
+# Certificate, key va bien moi truong
+*.cer
+*.certSigningRequest
+*.key
+*.mobileprovision
+*.p12
+*.p8
+*.pem
+*.provisionprofile
+.env
+.env.*
+
+# Editor
+.idea/
+.vscode/
+*.swp
+
+# Log
+*.log
