@@ -1,4 +1,5 @@
 import AppKit
+import MouseCore
 import Observation
 
 @MainActor
@@ -24,14 +25,27 @@ final class AppModel {
     var isEnabled = true {
         didSet { refresh() }
     }
+    var scroll: ScrollSettings {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(scroll), forKey: Self.scrollKey)
+            scroller.settings = scroll
+        }
+    }
 
     #if DEBUG
     let eventLog = EventLog()
     #endif
 
+    private static let scrollKey = "scroll"
     @ObservationIgnored private var tap: EventTap?
+    private let scroller: SmoothScroller
 
     init() {
+        let scroll = UserDefaults.standard.data(forKey: Self.scrollKey)
+            .flatMap { try? JSONDecoder().decode(ScrollSettings.self, from: $0) } ?? ScrollSettings()
+        self.scroll = scroll
+        scroller = SmoothScroller(settings: scroll)
+
         // Polling is the only way to notice both a new grant and a revoked one: macOS sends no public notification.
         // `.common` keeps it running while the menu is open.
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -77,22 +91,25 @@ final class AppModel {
 
     private func startTap() {
         stopTap()
+        let scroller = scroller
         #if DEBUG
         let log = eventLog
         tap = EventTap { type, event in
             let sample = EventSample(type: type, event: event)
             DispatchQueue.main.async { log.append(sample) }
+            return scroller.handle(type, event)
         }
         tap?.stop(after: 60) { [weak self] in
             DispatchQueue.main.async { self?.isEnabled = false }
         }
         #else
-        tap = EventTap { _, _ in }
+        tap = EventTap { type, event in scroller.handle(type, event) }
         #endif
     }
 
     private func stopTap() {
         tap?.stop()
         tap = nil
+        scroller.stop()
     }
 }

@@ -2,11 +2,14 @@ import CoreGraphics
 import Foundation
 
 /// Sees every scroll, button and drag event before other apps do, on its own thread.
-/// Events pass through unchanged.
 ///
 /// Unchecked because the stored properties are only written during `init`, and the calls made on them are thread-safe.
 final class EventTap: @unchecked Sendable {
-    typealias Handler = @Sendable (CGEventType, CGEvent) -> Void
+    /// Returns false to keep the event from reaching other apps.
+    typealias Handler = @Sendable (CGEventType, CGEvent) -> Bool
+
+    /// Marks the events this app posts, in `eventSourceUserData`, so the tap lets them through.
+    static let ownEventMark: Int64 = 0x4D46_4958
 
     private static let eventTypes: [CGEventType] = [
         .scrollWheel,
@@ -78,19 +81,20 @@ final class EventTap: @unchecked Sendable {
     }
     #endif
 
-    fileprivate func handle(_ type: CGEventType, _ event: CGEvent) {
+    fileprivate func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             enableIfNeeded()
+            return true
         default:
-            onEvent(type, event)
+            return event.getIntegerValueField(.eventSourceUserData) == Self.ownEventMark || onEvent(type, event)
         }
     }
 }
 
 private let eventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-    if let userInfo {
-        Unmanaged<EventTap>.fromOpaque(userInfo).takeUnretainedValue().handle(type, event)
+    if let userInfo, !Unmanaged<EventTap>.fromOpaque(userInfo).takeUnretainedValue().handle(type, event) {
+        return nil
     }
     return Unmanaged.passUnretained(event)
 }
