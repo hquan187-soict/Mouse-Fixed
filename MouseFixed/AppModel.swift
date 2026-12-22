@@ -27,8 +27,14 @@ final class AppModel {
     }
     var scroll: ScrollSettings {
         didSet {
-            UserDefaults.standard.set(try? JSONEncoder().encode(scroll), forKey: Self.scrollKey)
+            Self.save(scroll, forKey: Self.scrollKey)
             scroller.settings = scroll
+        }
+    }
+    var buttons: ButtonSettings {
+        didSet {
+            Self.save(buttons, forKey: Self.buttonsKey)
+            buttonHandler.apply(buttons)
         }
     }
 
@@ -37,14 +43,20 @@ final class AppModel {
     #endif
 
     private static let scrollKey = "scroll"
+    private static let buttonsKey = "buttons"
     @ObservationIgnored private var tap: EventTap?
     private let scroller: SmoothScroller
+    private let buttonHandler: ButtonHandler
 
     init() {
-        let scroll = UserDefaults.standard.data(forKey: Self.scrollKey)
-            .flatMap { try? JSONDecoder().decode(ScrollSettings.self, from: $0) } ?? ScrollSettings()
+        // The format of all saved settings. A later version reads this to convert old settings.
+        UserDefaults.standard.set(1, forKey: "settingsVersion")
+        let scroll = Self.load(ScrollSettings.self, forKey: Self.scrollKey) ?? ScrollSettings()
         self.scroll = scroll
         scroller = SmoothScroller(settings: scroll)
+        let buttons = Self.load(ButtonSettings.self, forKey: Self.buttonsKey) ?? ButtonSettings()
+        self.buttons = buttons
+        buttonHandler = ButtonHandler(settings: buttons, runner: SystemActionRunner())
 
         // Polling is the only way to notice both a new grant and a revoked one: macOS sends no public notification.
         // `.common` keeps it running while the menu is open.
@@ -63,6 +75,30 @@ final class AppModel {
         refresh()
         if status == .needsPermission {
             Permission.request()
+        }
+    }
+
+    /// Waits for the next mouse button instead of using it. The left button still works as usual.
+    func captureButton(_ handler: @escaping @MainActor (Int) -> Void) {
+        buttonHandler.capture(handler)
+    }
+
+    func cancelCapture() {
+        buttonHandler.capture(nil)
+    }
+
+    private static func save(_ settings: some Encodable, forKey key: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(settings), forKey: key)
+    }
+
+    private static func load<T: Decodable>(_ type: T.Type, forKey key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        do {
+            return try JSONDecoder().decode(type, from: data)
+        } catch {
+            // The next change overwrites the settings, so keep what could not be read.
+            UserDefaults.standard.set(data, forKey: key + ".unreadable")
+            return nil
         }
     }
 
@@ -92,18 +128,20 @@ final class AppModel {
     private func startTap() {
         stopTap()
         let scroller = scroller
+        let buttonHandler = buttonHandler
+        let handle: EventTap.Handler = { scroller.handle($0, $1) && buttonHandler.handle($0, $1) }
         #if DEBUG
         let log = eventLog
-        tap = EventTap { type, event in
+        tap = EventTap(onDisabled: buttonHandler.reset) { type, event in
             let sample = EventSample(type: type, event: event)
             DispatchQueue.main.async { log.append(sample) }
-            return scroller.handle(type, event)
+            return handle(type, event)
         }
         tap?.stop(after: 60) { [weak self] in
             DispatchQueue.main.async { self?.isEnabled = false }
         }
         #else
-        tap = EventTap { type, event in scroller.handle(type, event) }
+        tap = EventTap(onDisabled: buttonHandler.reset, onEvent: handle)
         #endif
     }
 
@@ -111,5 +149,6 @@ final class AppModel {
         tap?.stop()
         tap = nil
         scroller.stop()
+        buttonHandler.reset()
     }
 }

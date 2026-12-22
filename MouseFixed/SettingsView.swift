@@ -34,9 +34,10 @@ struct SettingsView: View {
             } footer: {
                 Text("The trackpad is not affected.")
             }
+
+            ButtonsSection(model: model)
         }
         .formStyle(.grouped)
-        .frame(width: 420)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 520, height: 620)
     }
 }

@@ -19,12 +19,15 @@ final class EventTap: @unchecked Sendable {
     ]
 
     private let onEvent: Handler
+    private let onDisabled: @Sendable () -> Void
     private var port: CFMachPort!
     private var runLoop: CFRunLoop!
 
     /// Returns nil when macOS refuses the tap, usually because the permission is missing.
-    /// `onEvent` runs on the tap thread and must return quickly: the mouse waits for it.
-    init?(onEvent: @escaping Handler) {
+    /// Both closures run on the tap thread and must return quickly: the mouse waits for them.
+    /// `onDisabled` means that macOS paused the tap, so some events never reached `onEvent`.
+    init?(onDisabled: @escaping @Sendable () -> Void, onEvent: @escaping Handler) {
+        self.onDisabled = onDisabled
         self.onEvent = onEvent
 
         let mask = Self.eventTypes.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
@@ -84,6 +87,7 @@ final class EventTap: @unchecked Sendable {
     fileprivate func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            onDisabled()
             enableIfNeeded()
             return true
         default:
