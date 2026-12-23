@@ -19,11 +19,46 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swift test --package-path Packages/MouseCore
+      # The logic only. The rest needs the static Linux SDK.
+      - run: swift test --package-path Linux
       - run: ./scripts/make-dmg.sh
       - uses: actions/upload-artifact@v7
         with:
           name: dmg
           path: build/*.dmg
+
+  build-linux:
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-trixie
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update && apt-get install -y --no-install-recommends gettext rpm python3
+      - run: python3 Linux/Tests/translations_test.py
+      - run: >
+          swift sdk install
+          https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz
+          --checksum 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
+      - run: ./scripts/make-linux-packages.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: build/linux/packages/*
+
+  # Installs the .deb and uses it with mice that exist only in software.
+  test-linux:
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+      - run: sudo modprobe uinput || (sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe uinput)
+      - run: sudo apt-get update && sudo apt-get install -y ./mouse-fixed-amd64.deb
+      - run: sudo python3 Linux/Tests/package_test.py
+      - run: sudo systemctl stop mouse-fixed && sudo python3 Linux/Tests/service_test.py /usr/libexec/mouse-fixed-service
 
   # Installs the .dmg on other versions of macOS and uses the mouse there. Started by hand, before a release.
   smoke-test:

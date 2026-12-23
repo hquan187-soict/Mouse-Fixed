@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/icon.png" width="112" alt="">
   <h1>Mouse Fixed</h1>
-  <p>Smooth scrolling and trackpad gestures for any mouse on macOS.</p>
+  <p>Smooth scrolling and trackpad gestures for any mouse on macOS and Linux.</p>
 </div>
 
 ![A list scrolled by the same wheel, in jumps on the left and as a smooth glide on the right](docs/scrolling.gif)
@@ -18,11 +18,13 @@
 - **Ignored apps,** for apps that need the middle button themselves, such as Blender.
 - In English, Vietnamese, Simplified Chinese and Japanese.
 
-It works with every mouse that macOS can see, including one with only two buttons and a wheel. There is no list of supported models.
+The Linux version has all of this except zoom and sideways scrolling, which most apps there have built in, and ignored apps. It is in English and Vietnamese.
+
+It works with every mouse that the system can see, including one with only two buttons and a wheel. There is no list of supported models.
 
 <img src="docs/gestures.png" width="540" alt="The Gestures page of the settings">
 
-## Install
+## Install on macOS
 
 Mouse Fixed needs macOS 14 or later, on Apple silicon or Intel.
 
@@ -51,6 +53,35 @@ Mouse Fixed makes no network connections and does not record what you do.
 
 Turn off **Open at login** in the settings, quit Mouse Fixed from the menu bar and move it to the Trash.
 
+## Install on Linux
+
+Mouse Fixed needs Debian 13, Ubuntu 24.04, Linux Mint 22, a current Fedora or anything newer, on Intel, AMD or ARM.
+
+On **Debian, Ubuntu and Mint:**
+
+```bash
+curl -LO "https://github.com/hquan187-soict/Mouse-Fixed/releases/latest/download/mouse-fixed-$(dpkg --print-architecture).deb"
+sudo apt install "./mouse-fixed-$(dpkg --print-architecture).deb"
+```
+
+On **Fedora:**
+
+```bash
+curl -LO "https://github.com/hquan187-soict/Mouse-Fixed/releases/latest/download/mouse-fixed-$(uname -m).rpm"
+sudo dnf install "./mouse-fixed-$(uname -m).rpm"
+```
+
+Then open Mouse Fixed from the list of apps once. From then on it starts by itself. To update, do the same again. To remove it, use `sudo apt remove mouse-fixed` or `sudo dnf remove mouse-fixed`.
+
+What a drag does depends on the desktop:
+
+| Desktop | Holding the middle button and dragging |
+|---|---|
+| GNOME on Wayland | The screen follows your hand: sideways for the next workspace, up for the overview, down to leave it |
+| KDE Plasma, Cinnamon and others | Switches workspaces or shows all windows with the usual shortcuts of the desktop |
+
+A service without network access reads the mouse and creates a second one in software, with the smooth scrolling. If the service ever crashes or hangs, the real mouse works again within seconds. It makes no network connections and does not record what you do.
+
 ## How it works
 
 ```mermaid
@@ -62,7 +93,8 @@ flowchart LR
 ```
 
 - **`MouseFixed/`** is the app: the event tap, the events it sends, the permission and the interface.
-- **`Packages/MouseCore/`** is the logic. It imports neither AppKit nor Core Graphics, so its tests run without a mouse.
+- **`Packages/MouseCore/`** is the logic. It imports neither AppKit nor Core Graphics, so its tests run without a mouse, and the Linux version uses it too.
+- **`Linux/`** is the Linux version: a service in Swift that reads the mice and creates new ones with evdev and uinput, and a settings window in Python with GTK 4.
 
 Some details that were interesting to get right:
 
@@ -80,6 +112,13 @@ You need Xcode 27.3 or later.
 ```bash
 swift test --package-path Packages/MouseCore   # the tests of the logic
 ./scripts/make-dmg.sh                          # build/Mouse-Fixed-<version>.dmg
+```
+
+The Linux packages are built on Debian or Ubuntu with Swift 6.4.4, its [static Linux SDK](https://www.swift.org/documentation/articles/static-linux-getting-started.html), `gettext` and `rpm`:
+
+```bash
+swift test --package-path Linux                # the tests of the logic, on a Mac
+./scripts/make-linux-packages.sh               # build/linux/packages
 ```
 
 To run the app from Xcode, open `MouseFixed.xcodeproj` and choose your own team under Signing & Capabilities. With a team, macOS keeps the permission between builds.

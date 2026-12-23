@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Mouse Fixed
+Comment=Tells the service about the desktop and opens apps for mouse buttons
+Exec=mouse-fixed --agent
+Icon=io.github.hquan187_soict.MouseFixed
+NoDisplay=true

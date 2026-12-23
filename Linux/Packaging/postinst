@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # An update leaves it off for users who turned it off.
+    [ -n "$2" ] || systemctl enable --quiet mouse-fixed.service
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -n "$2" ]; then
+            systemctl try-restart mouse-fixed.service
+        else
+            systemctl start mouse-fixed.service
+        fi
+    fi
+fi

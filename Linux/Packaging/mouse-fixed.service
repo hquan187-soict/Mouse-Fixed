@@ -1,0 +1,35 @@
+[Unit]
+Description=Mouse Fixed, smooth scrolling and gestures for mice
+Documentation=https://github.com/hquan187-soict/Mouse-Fixed
+Wants=modprobe@uinput.service
+After=modprobe@uinput.service
+# After five crashes in a minute the mouse stays as it is without this program.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/mouse-fixed-service
+RuntimeDirectory=mouse-fixed
+StateDirectory=mouse-fixed
+Restart=on-failure
+# The program reports every two seconds. If it hangs, this ends it and the real mouse works again.
+WatchdogSec=6
+TimeoutStopSec=3
+
+# It sees every movement of the mouse, so it gets nothing else: no network, no files of users, no keyboards to write to.
+DevicePolicy=closed
+DeviceAllow=/dev/uinput rw
+DeviceAllow=char-input r
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

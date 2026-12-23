@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mouse Fixed
+Comment=Smooth scrolling and touchpad gestures for any mouse
+Comment[vi]=Cuộn mượt và cử chỉ như touchpad cho mọi loại chuột
+Exec=mouse-fixed
+Icon=io.github.hquan187_soict.MouseFixed
+Categories=Settings;HardwareSettings;
+Keywords=mouse;scroll;wheel;gestures;buttons;chuột;cuộn;
+StartupNotify=true

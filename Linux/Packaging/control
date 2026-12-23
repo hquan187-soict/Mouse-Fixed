@@ -1,0 +1,12 @@
+Package: mouse-fixed
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: hquan187-soict <152644343+hquan187-soict@users.noreply.github.com>
+Section: utils
+Priority: optional
+Homepage: https://github.com/hquan187-soict/Mouse-Fixed
+Depends: systemd, python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.5), adwaita-icon-theme, librsvg2-common
+Description: Smooth scrolling and touchpad gestures for any mouse
+ Every notch of the wheel becomes a glide. Holding a button and moving the
+ mouse switches workspaces, and in GNOME on Wayland the screen follows the
+ hand like on a touchpad. Every button can get its own actions.

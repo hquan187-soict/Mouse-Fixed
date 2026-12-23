@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+[ ! -d /run/systemd/system ] || systemctl daemon-reload
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/mouse-fixed
+fi
