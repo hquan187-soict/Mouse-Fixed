@@ -39,6 +39,13 @@ struct SettingsView: View {
                 .disabled(model.scroll.smoothness == .off)
                 Toggle("Reverse vertical direction", isOn: $model.scroll.reverseVertical)
                 Toggle("Reverse horizontal direction", isOn: $model.scroll.reverseHorizontal)
+                KeyPicker(selection: $model.scroll.zoomKey, usedKey: model.scroll.sidewaysKey) {
+                    Text("Zoom with a key")
+                    Text("Hold the key and turn the wheel, like pinching on a trackpad. If this stops working after a macOS update, turn it off.")
+                }
+                KeyPicker(selection: $model.scroll.sidewaysKey, usedKey: model.scroll.zoomKey) {
+                    Text("Scroll sideways with a key")
+                }
             } header: {
                 Text("Mouse wheel")
             } footer: {

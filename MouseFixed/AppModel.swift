@@ -161,7 +161,11 @@ final class AppModel {
         stopTap()
         let scroller = scroller
         let buttonHandler = buttonHandler
-        let handle: EventTap.Handler = { scroller.handle($0, $1) && buttonHandler.handle($0, $1) }
+        let handle: EventTap.Handler = { type, event in
+            // Both have to see every event, also the ones that the other hides.
+            let passesScroller = scroller.handle(type, event)
+            return buttonHandler.handle(type, event) && passesScroller
+        }
         let watchesDragKey = buttons.dragKey != nil
         #if DEBUG
         let log = eventLog

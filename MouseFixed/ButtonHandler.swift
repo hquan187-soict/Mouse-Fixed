@@ -77,6 +77,10 @@ final class ButtonHandler: Sendable {
         case .flagsChanged:
             updateDragKey(event.flags)
             return true
+        case .scrollWheel:
+            // The key may be held to zoom, and the hand is never perfectly still.
+            _ = update { (false, $0.cancel(Trigger.dragKey)) }
+            return true
         case .keyDown:
             // The key belongs to a keyboard shortcut. Which one doesn't matter, so it is not even read.
             _ = update { (false, $0.cancel(Trigger.dragKey)) }
@@ -102,11 +106,11 @@ final class ButtonHandler: Sendable {
         _ = update { engine in
             guard let key = engine.settings.dragKey else { return (false, []) }
             let isHeld = engine.isHiding(Trigger.dragKey)
-            let modifiers = flags.intersection([.maskAlternate, .maskControl, .maskShift, .maskCommand])
-            if modifiers == key.flag {
+            let modifiers = flags.modifierKeys
+            if modifiers == [key] {
                 return (false, isHeld ? [] : engine.press(Trigger.dragKey, at: time))
             }
-            if modifiers.contains(key.flag) {
+            if modifiers.contains(key) {
                 return (false, engine.cancel(Trigger.dragKey))
             }
             return (false, isHeld ? engine.release(Trigger.dragKey, at: time).effects : [])
@@ -188,8 +192,14 @@ final class ButtonHandler: Sendable {
     }
 }
 
+extension CGEventFlags {
+    var modifierKeys: Set<ButtonSettings.ModifierKey> {
+        Set(ButtonSettings.ModifierKey.allCases.filter { contains($0.flag) })
+    }
+}
+
 extension ButtonSettings.ModifierKey {
-    fileprivate var flag: CGEventFlags {
+    var flag: CGEventFlags {
         switch self {
         case .option: .maskAlternate
         case .control: .maskControl

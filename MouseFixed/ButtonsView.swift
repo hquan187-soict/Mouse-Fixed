@@ -31,12 +31,7 @@ struct ButtonsSection: View {
                         : "This version of macOS doesn't support it.")
             }
             .disabled(!model.canFollowMouse)
-            Picker(selection: $model.buttons.dragKey) {
-                Text("Off").tag(ButtonSettings.ModifierKey?.none)
-                ForEach(ButtonSettings.ModifierKey.allCases, id: \.self) { key in
-                    Text(key.title).tag(Optional(key))
-                }
-            } label: {
+            KeyPicker(selection: $model.buttons.dragKey) {
                 Text("Drag with a key")
                 Text("Hold the key and move the mouse, without pressing a button. It does the same as dragging with the middle button.")
             }
@@ -243,6 +238,24 @@ extension URL {
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(filePath: "/Applications")
         return panel.runModal() == .OK ? panel.url : nil
+    }
+}
+
+struct KeyPicker<Label: View>: View {
+    @Binding var selection: ButtonSettings.ModifierKey?
+    /// A key that already does something else.
+    var usedKey: ButtonSettings.ModifierKey?
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        Picker(selection: $selection) {
+            Text("Off").tag(ButtonSettings.ModifierKey?.none)
+            ForEach(ButtonSettings.ModifierKey.allCases.filter { $0 != usedKey }, id: \.self) { key in
+                Text(key.title).tag(Optional(key))
+            }
+        } label: {
+            label
+        }
     }
 }
 

@@ -78,7 +78,7 @@ struct DockSwiper: Swiper {
 
     private func sign(of action: Action) -> Double {
         // macOS turns sideways swipes around when natural scrolling is off.
-        let isNatural = UserDefaults.standard.object(forKey: "com.apple.swipescrolldirection") as? Bool ?? true
+        let isNatural = UserDefaults.standard.scrollsNaturally
         return switch action {
         case .spaceRight: isNatural ? -1 : 1
         case .spaceLeft: isNatural ? 1 : -1
@@ -86,4 +86,9 @@ struct DockSwiper: Swiper {
         default: 1
         }
     }
+}
+
+extension UserDefaults {
+    /// The "Natural scrolling" switch in System Settings.
+    var scrollsNaturally: Bool { object(forKey: "com.apple.swipescrolldirection") as? Bool ?? true }
 }
