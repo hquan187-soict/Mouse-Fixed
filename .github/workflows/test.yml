@@ -1,0 +1,43 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      # The app uses an API that is new in the macOS 27.3 SDK.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path Packages/MouseCore
+      - run: ./scripts/make-dmg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dmg
+          path: build/*.dmg
+
+  # Installs the .dmg on other versions of macOS and uses the mouse there. Started by hand, before a release.
+  smoke-test:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dmg
+      - run: ./scripts/smoke-test.sh *.dmg
