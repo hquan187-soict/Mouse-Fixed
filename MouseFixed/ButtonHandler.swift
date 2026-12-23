@@ -9,8 +9,6 @@ final class ButtonHandler: Sendable {
         /// The hidden presses, kept to send them again if they turn out to be plain clicks.
         var presses: [Int: CGEvent] = [:]
         var capture: (@MainActor (Int) -> Void)?
-        /// Where the pointer stays while the screen follows the mouse.
-        var anchor: CGPoint?
     }
 
     /// Locked because the tap thread has to decide on each event right away, while timers and settings use the main thread.
@@ -64,16 +62,16 @@ final class ButtonHandler: Sendable {
                 return (isHidden, isHidden ? engine.move(button, by: distance, at: CACurrentMediaTime()) : [])
             }
             if isHidden {
-                // Apps never saw the press, so for them this is a plain move.
+                // Apps never saw the press, so for them this is a plain move. It still has to reach macOS, which moves the pointer.
                 event.type = .mouseMoved
             }
-            return !holdPointer(event)
+            return true
         case .mouseMoved:
             let distance = SIMD2(
                 event.getDoubleValueField(.mouseEventDeltaX), event.getDoubleValueField(.mouseEventDeltaY))
             updateDragKey(event.flags)
             _ = update { (false, $0.move(Trigger.dragKey, by: distance, at: CACurrentMediaTime())) }
-            return !holdPointer(event)
+            return true
         case .flagsChanged:
             updateDragKey(event.flags)
             return true
@@ -94,7 +92,6 @@ final class ButtonHandler: Sendable {
     func reset() {
         let effects = state.withLock {
             $0.presses = [:]
-            $0.anchor = nil
             return $0.engine.reset()
         }
         perform(effects)
@@ -115,21 +112,6 @@ final class ButtonHandler: Sendable {
             }
             return (false, isHeld ? engine.release(Trigger.dragKey, at: time).effects : [])
         }
-    }
-
-    /// Keeps the pointer in place while the screen follows the mouse. Returns true if the event must be hidden for that.
-    private func holdPointer(_ event: CGEvent) -> Bool {
-        let location = event.location
-        let anchor = state.withLock { state -> CGPoint? in
-            guard state.engine.isFollowing else { return nil }
-            state.anchor = state.anchor ?? location
-            return state.anchor
-        }
-        guard let anchor else { return false }
-        CGWarpMouseCursorPosition(anchor)
-        // Without this macOS ignores the mouse for a moment after each warp.
-        CGAssociateMouseAndMouseCursorPosition(1)
-        return true
     }
 
     private func press(_ button: Int, _ event: CGEvent) -> Bool {
@@ -161,9 +143,6 @@ final class ButtonHandler: Sendable {
     private func update(_ change: (inout ButtonEngine) -> (isHidden: Bool, effects: [ButtonEngine.Effect])) -> Bool {
         let (result, clicks, deadline) = state.withLockUnchecked { state in
             let result = change(&state.engine)
-            if !state.engine.isFollowing {
-                state.anchor = nil
-            }
             let clicks = result.effects.compactMap { effect in
                 if case .click(let button) = effect { state.presses[button] } else { nil }
             }

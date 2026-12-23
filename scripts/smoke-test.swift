@@ -33,12 +33,26 @@ func wait(_ seconds: Double) {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
 }
 
-func post(_ type: CGEventType, dy: Double = 0) {
+func post(_ type: CGEventType, y: Double = 500, dy: Double = 0) {
     let event = CGEvent(
-        mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: 300, y: 300), mouseButton: .center)!
+        mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: 300, y: y), mouseButton: .center)!
     event.setDoubleValueField(.mouseEventDeltaY, value: dy)
     event.post(tap: .cghidEventTap)
     wait(0.02)
+}
+
+/// Moves up by 10 points at a time and returns where the pointer was after each step and at the end.
+func dragUp() -> [Double] {
+    post(.otherMouseDown)
+    var path = stride(from: 490.0, through: 400, by: -10).map { y in
+        post(.otherMouseDragged, y: y, dy: -10)
+        return Double(CGEvent(source: nil)!.location.y)
+    }
+    wait(0.5)
+    path.append(Double(CGEvent(source: nil)!.location.y))
+    post(.otherMouseUp, y: 400)
+    wait(1)
+    return path
 }
 
 var failures = 0
@@ -64,18 +78,13 @@ post(.otherMouseUp)
 wait(1)
 check("a short press of the middle button is still a click", seen.map(\.type) == [.otherMouseDown, .otherMouseUp])
 
-post(.otherMouseDown)
-for _ in 0..<10 { post(.otherMouseDragged, dy: -10) }
-post(.otherMouseUp)
-wait(1)
+let path = dragUp()
 check("a drag hides the middle button", !seen.contains { $0.type != .keyDown })
+check("the pointer moves with the mouse during a drag \(path)", Set(path).count > 5 && path.last == 400)
 
 if #unavailable(macOS 27) {
     // Newer versions follow the mouse instead of pressing keys.
-    post(.otherMouseDown)
-    for _ in 0..<10 { post(.otherMouseDragged, dy: -10) }
-    post(.otherMouseUp)
-    wait(1)
+    _ = dragUp()
     check("dragging up presses the keys of Mission Control", seen.map(\.key) == [126])
 }
 
