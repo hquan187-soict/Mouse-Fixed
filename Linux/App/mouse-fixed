@@ -11,7 +11,7 @@ import sys
 import gi
 from gi.repository import Gio, GLib
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 APP_ID = "io.github.hquan187_soict.MouseFixed"
 SOCKET = os.environ.get("MOUSE_FIXED_SOCKET", "/run/mouse-fixed/socket")
 _ = gettext.translation("mouse-fixed", fallback=True).gettext
@@ -66,6 +66,29 @@ class Service:
             pass  # The reader notices it as well and connects again.
 
 
+def pointer_speed(bus, settings):
+    """How far GNOME moves the pointer, and the size of the screen that it has to keep up with."""
+    display = "org.gnome.Mutter.DisplayConfig"
+    try:
+        _serial, monitors, screens, _more = bus.call_sync(
+            display, "/" + display.replace(".", "/"), display, "GetCurrentState", None, None,
+            Gio.DBusCallFlags.NONE, 1000, None).unpack()
+    except GLib.Error:
+        return None
+    # shortcut: the main screen counts for all, ask for the one under the pointer if somebody has very different ones.
+    screen = next((screen for screen in screens if screen[4]), None)
+    names = [monitor[0] for monitor in screen[5]] if screen else []
+    sizes = [mode[1:3] for (name, *_info), modes, _more in monitors if name in names
+             for mode in modes if mode[6].get("is-current")]
+    if not sizes:
+        return None
+    width, height = (length / screen[2] for length in sizes[0])
+    if screen[3] % 2:  # Turned by 90 degrees.
+        width, height = height, width
+    return {"width": width, "height": height, "speed": settings.get_double("speed"),
+            "isFlat": settings.get_string("accel-profile") == "flat"}
+
+
 def run_agent():
     def open_app(reply):
         for app in Gio.AppInfo.get_all():
@@ -78,7 +101,19 @@ def run_agent():
     def start(app):
         app.hold()
         desktop = {"name": os.environ.get("XDG_CURRENT_DESKTOP", ""), "session": os.environ.get("XDG_SESSION_TYPE", "")}
-        app.service = Service(lambda: app.service.send(desktop=desktop), open_app)
+
+        def tell(*_args):
+            app.service.send(desktop=desktop | ({"pointer": pointer} if (pointer := app.pointer()) else {}))
+
+        app.pointer = lambda: None
+        schema = "org.gnome.desktop.peripherals.mouse"
+        if "GNOME" in desktop["name"] and Gio.SettingsSchemaSource.get_default().lookup(schema, True):
+            app.settings, bus = Gio.Settings.new(schema), app.get_dbus_connection()
+            app.pointer = lambda: pointer_speed(bus, app.settings)
+            app.settings.connect("changed", tell)
+            bus.signal_subscribe(None, "org.gnome.Mutter.DisplayConfig", "MonitorsChanged", None, None,
+                                 Gio.DBusSignalFlags.NONE, tell)
+        app.service = Service(tell, open_app)
 
     # A second one ends at once, because the first one has the name.
     app = Gio.Application(application_id=APP_ID + ".Agent")

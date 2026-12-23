@@ -20,6 +20,10 @@ public struct Translator: Sendable {
     /// Between a press and a release that are sent for a click.
     private static let clickTime = 0.03
 
+    /// How many steps of the mouse make one workspace, and the overview.
+    static let sideways = 1500.0
+    static let upOrDown = 1125.0
+
     public var settings: Settings {
         didSet { apply() }
     }
@@ -39,6 +43,7 @@ public struct Translator: Sendable {
     private var buttons = ButtonEngine()
     private var wheel = ScrollEngine(notchDistance: Double(notch))
     private var pad = Touchpad()
+    private var pointer = Pointer()
     /// The real mice by number, with their buttons that are down.
     private var held: [Int: Set<Int>] = [:]
     /// Buttons that were clicked in software and have to come up again.
@@ -54,8 +59,8 @@ public struct Translator: Sendable {
         self.desktop = desktop
         // A mouse counts finer steps than macOS does.
         buttons.distances.drag = 120
-        buttons.distances.sideways = 1500
-        buttons.distances.upOrDown = 1125
+        buttons.distances.sideways = Self.sideways
+        buttons.distances.upOrDown = Self.upOrDown
         buttons.distances.isLimited = false
         apply()
     }
@@ -63,13 +68,16 @@ public struct Translator: Sendable {
     private mutating func apply() {
         buttons.settings = settings.buttons
         buttons.canFollow = desktop.canFollow
+        pointer.speed = desktop.pointer ?? PointerSpeed()
     }
+
+    var isFollowing: Bool { buttons.isFollowing }
 
     /// When `advance(to:)` has to run next, or nil when nothing is going on.
     public var deadline: Double? {
         [
             buttons.deadline, releases.first?.time, wheel.isMoving ? lastStep + Self.frame : nil,
-            pad.isActive ? lastStep + Touchpad.interval : nil,
+            pad.isActive || pointer.isMoving ? lastStep + Touchpad.interval : nil,
         ].compactMap { $0 }.min()
     }
 
@@ -123,6 +131,7 @@ public struct Translator: Sendable {
         }
         output += perform(buttons.advance(to: time), at: time)
         output += pad.advance(to: time)
+        output += mouse(pointer.advance(to: time))
         if wheel.isMoving {
             output += send(wheel.step(by: max(time - lastStep, 0), smoothness: settings.scroll.smoothness), at: time)
         }
@@ -151,10 +160,15 @@ public struct Translator: Sendable {
     }
 
     private mutating func move(_ distance: SIMD2<Int32>, of mouse: Int, at time: Double) -> [Output] {
+        let wasFollowing = buttons.isFollowing
         var output: [Output] = []
         for number in held[mouse, default: []].sorted() where buttons.isHiding(number) {
             output += perform(
                 buttons.move(number, by: SIMD2(Double(distance.x), Double(distance.y)), at: time), at: time)
+        }
+        if wasFollowing {
+            pointer.add(distance)
+            return output
         }
         var events: [Event] = []
         if distance.x != 0 { events.append(Event(.relative, Code.relX, distance.x)) }
@@ -167,10 +181,19 @@ public struct Translator: Sendable {
             switch effect {
             case .run(let action): run(action, at: time)
             case .click(let number): click(number, at: time)
-            case .swipe(let swipe): pad.handle(swipe, at: time)
+            case .swipe(let swipe): follow(swipe, at: time)
             }
         }
     }
+
+    private mutating func follow(_ swipe: ButtonEngine.Swipe, at time: Double) -> [Output] {
+        if swipe.phase == .began {
+            pointer.begin(isSideways: [.spaceLeft, .spaceRight].contains(swipe.action), at: time)
+        }
+        return pad.handle(swipe, at: time)
+    }
+
+    private func mouse(_ events: [Event]) -> [Output] { events.isEmpty ? [] : [.mouse(events)] }
 
     private mutating func run(_ action: Action, at time: Double) -> [Output] {
         switch action {

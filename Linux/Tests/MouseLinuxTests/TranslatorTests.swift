@@ -208,8 +208,6 @@ func theScreenFollowsADrag(step: SIMD2<Int32>, direction: SIMD2<Double>) {
     let following = (bench.swipe * direction).sum()
     #expect(abs(following - (3.4 + 485.0 / 1500 * 34.2)) < 0.2)
     #expect((bench.swipe * SIMD2(direction.y, direction.x)).sum() == 0)
-    // The pointer goes with the hand as well.
-    #expect(SIMD2(bench.sum(Code.relX), bench.sum(Code.relY)) == step &* 100)
 
     bench.button(middle, false)
     bench.wait(1)
@@ -334,6 +332,63 @@ func theScreenFollowsADrag(step: SIMD2<Int32>, direction: SIMD2<Double>) {
     // The pad ends somewhere.
     bench.drag(-40, 0, steps: 500)
     #expect(bench.pad.filter { $0.code == Code.absTouchX }.allSatisfy { $0.value > 0 && $0.value < Translator.padSize.width })
+}
+
+/// What libinput 1.28 and GNOME make of the mouse, in pixels. Kept apart from the code that undoes it.
+private func travel(_ frames: [(time: Double, x: Double, y: Double)], speed: Double, isFlat: Bool) -> SIMD2<Double> {
+    func profile(_ v: Double) -> Double {
+        let threshold = max(0.2, 0.4 - 0.25 * speed)
+        let factor = v < 0.07 ? 10 * v + 0.3 : v < threshold ? 1 : (1.1 + 0.75 * speed) * (v - threshold) + 1
+        return min(2 + 1.5 * speed, factor)
+    }
+    var result = SIMD2<Double>.zero
+    var last = (time: frames[0].time - 0.002, velocity: 0.0)
+    for frame in frames {
+        let velocity = (frame.x * frame.x + frame.y * frame.y).squareRoot() / ((frame.time - last.time) * 1000)
+        let mean = (profile(last.velocity) + 4 * profile((last.velocity + velocity) / 2) + profile(velocity)) / 6
+        result += SIMD2(frame.x, frame.y) * (isFlat ? max(0.005, 1 + speed) : mean)
+        last = (frame.time, velocity)
+    }
+    return result
+}
+
+@Test(arguments: [Int32(1), 3, 8, 25], [(0.0, false), (0.8, false), (-0.7, false), (0, true), (0.5, true)])
+func thePointerKeepsStepWithTheScreen(step: Int32, setting: (speed: Double, isFlat: Bool)) {
+    for direction in [SIMD2<Int32>(1, 0), SIMD2(0, -1)] {
+        var bench = Bench(
+            Desktop(
+                name: "GNOME", session: "wayland",
+                pointer: PointerSpeed(width: 2560, height: 1440, speed: setting.speed, isFlat: setting.isFlat)))
+        var frames: [(time: Double, x: Double, y: Double)] = []
+        bench.button(middle, true)
+        while !bench.translator.isFollowing { bench.drag(step * direction.x, step * direction.y, steps: 1) }
+        bench.wait(0.1)
+        // From here on every report is noted with its time.
+        let began = bench.swipe
+        bench.output = []
+        func note(_ output: [Output], at time: Double) {
+            for case .mouse(let events) in output {
+                let sum = { (code: UInt16) in Double(events.filter { $0.code == code }.reduce(0) { $0 + $1.value }) }
+                frames.append((time, sum(Code.relX), sum(Code.relY)))
+            }
+            bench.output += output
+        }
+        for tick in 0..<800 {
+            bench.time += 0.001
+            note(bench.translator.advance(to: bench.time), at: bench.time)
+            if tick % 2 == 0, tick < 600 {
+                let event = direction.x != 0
+                    ? Event(.relative, Code.relX, step * direction.x) : Event(.relative, Code.relY, step * direction.y)
+                note(bench.translator.handle([event], from: 1, at: bench.time), at: bench.time)
+            }
+        }
+        let steps = Double(300 * step)
+        let expected = SIMD2(Double(direction.x), Double(direction.y)) * steps
+            * (direction.x != 0 ? 2660 / 1500.0 : 1440 / 1125.0)
+        let distance = travel(frames, speed: setting.speed, isFlat: setting.isFlat) - expected
+        #expect(abs(distance.x) + abs(distance.y) < 3 + steps * 0.02, "\(distance) of \(expected)")
+        #expect(began != .zero)
+    }
 }
 
 /// The settings window is written in another language and has to agree on this.

@@ -6,10 +6,12 @@ public struct Desktop: Codable, Equatable, Sendable {
     public var name: String
     /// The value of XDG_SESSION_TYPE.
     public var session: String
+    public var pointer: PointerSpeed?
 
-    public init(name: String, session: String) {
+    public init(name: String, session: String, pointer: PointerSpeed? = nil) {
         self.name = name
         self.session = session
+        self.pointer = pointer
     }
 
     /// The user and the session type in a file of /run/systemd/sessions, if somebody is sitting there.

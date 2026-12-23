@@ -159,7 +159,8 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(4000 < x[-1] - x[0] < 5800, x[-1] - x[0])
         moves += collect(self.mouse, 0.1)
         self.assertEqual([e for e in moves if e[0] == KEY], [])
-        self.assertEqual(total(moves, X), 500, "the pointer follows the hand during a drag")
+        # GNOME makes it longer again, up to twice. Together it has to be the third of the screen that the fingers moved.
+        self.assertTrue(300 < total(moves, X) < 480, total(moves, X))
 
         # Without the helper and a session nobody knows if the desktop has gestures, so keys do it.
         helper.close()
