@@ -3,8 +3,8 @@ import MouseCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The part of the settings where each mouse button gets its actions.
-struct ButtonsSection: View {
+/// The part of the settings where each mouse button gets its actions, for some kinds of press.
+struct AssignmentsSection: View {
     private enum Prompt: Identifiable {
         case button
         case keys(Trigger)
@@ -13,32 +13,22 @@ struct ButtonsSection: View {
     }
 
     @Bindable var model: AppModel
+    let presses: [Trigger.Press]
+    let footer: LocalizedStringKey
     @State private var prompt: Prompt?
     @State private var disabledShortcuts: Set<SystemShortcut> = []
 
     var body: some View {
         Section {
             ForEach($model.buttons.assignments, id: \.trigger) { $assignment in
-                row($assignment)
+                if presses.contains(assignment.trigger.press) {
+                    row($assignment)
+                }
             }
             Button("Add…") { prompt = .button }
                 .disabled(model.status != .running)
-            Toggle(isOn: $model.buttons.followsMouse) {
-                Text("Follow the mouse")
-                Text(
-                    model.canFollowMouse
-                        ? "While you drag, Spaces, Mission Control and App Exposé move with your hand, like on a trackpad. If this stops working after a macOS update, turn it off."
-                        : "This version of macOS doesn't support it.")
-            }
-            .disabled(!model.canFollowMouse)
-            KeyPicker(selection: $model.buttons.dragKey) {
-                Text("Drag with a key")
-                Text("Hold the key and move the mouse, without pressing a button. It does the same as dragging with the middle button.")
-            }
-        } header: {
-            Text("Mouse buttons")
         } footer: {
-            Text("Buttons without an action work as usual. The left button can't be changed.")
+            Text(footer)
         }
         .onAppear(perform: checkShortcuts)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -47,7 +37,7 @@ struct ButtonsSection: View {
         .sheet(item: $prompt) { prompt in
             switch prompt {
             case .button:
-                ButtonPrompt(model: model)
+                ButtonPrompt(model: model, presses: presses)
             case .keys(let trigger):
                 KeysPrompt { setAction(.shortcut($0), for: trigger) }
             }
@@ -63,7 +53,7 @@ struct ButtonsSection: View {
                 Text(trigger.buttonName)
                 Spacer()
                 Picker("When", selection: assignment.trigger.press) {
-                    ForEach(Trigger.Press.allCases, id: \.self) { press in
+                    ForEach(presses, id: \.self) { press in
                         if press == trigger.press || model.buttons.freePresses(for: trigger.button).contains(press) {
                             Text(press.title).tag(press)
                         }
@@ -123,7 +113,7 @@ struct IgnoredAppsSection: View {
         Section {
             ForEach(model.buttons.ignoredApps, id: \.self) { app in
                 HStack {
-                    Text(name(of: app))
+                    Text(verbatim: name(of: app))
                     Spacer()
                     Button("Remove", systemImage: "minus.circle") {
                         model.buttons.ignoredApps.removeAll { $0 == app }
@@ -156,8 +146,9 @@ struct IgnoredAppsSection: View {
 /// Waits for a mouse button and adds it to the settings.
 private struct ButtonPrompt: View {
     let model: AppModel
+    let presses: [Trigger.Press]
     @Environment(\.dismiss) private var dismiss
-    @State private var fullButton: String?
+    @State private var fullButton: LocalizedStringResource?
 
     var body: some View {
         PromptLayout(title: "Press a mouse button") {
@@ -173,7 +164,7 @@ private struct ButtonPrompt: View {
 
     private func wait() {
         model.captureButton { button in
-            let free = model.buttons.freePresses(for: button)
+            let free = model.buttons.freePresses(for: button).filter(presses.contains)
             // The right and middle buttons keep their normal click unless the user decides otherwise.
             guard let press = free.first(where: { $0 != .click || button > 2 }) ?? free.first else {
                 fullButton = Trigger(button: button, press: .click).buttonName
@@ -212,7 +203,7 @@ private struct KeysPrompt: View {
 }
 
 private struct PromptLayout<Message: View>: View {
-    let title: String
+    let title: LocalizedStringKey
     @ViewBuilder let message: Message
     @Environment(\.dismiss) private var dismiss
 
@@ -251,7 +242,7 @@ struct KeyPicker<Label: View>: View {
         Picker(selection: $selection) {
             Text("Off").tag(ButtonSettings.ModifierKey?.none)
             ForEach(ButtonSettings.ModifierKey.allCases.filter { $0 != usedKey }, id: \.self) { key in
-                Text(key.title).tag(Optional(key))
+                Text(verbatim: key.title).tag(Optional(key))
             }
         } label: {
             label
@@ -260,6 +251,7 @@ struct KeyPicker<Label: View>: View {
 }
 
 extension ButtonSettings.ModifierKey {
+    /// Written like this on the keys in every language.
     fileprivate var title: String {
         switch self {
         case .option: "⌥ Option"
@@ -271,7 +263,7 @@ extension ButtonSettings.ModifierKey {
 }
 
 extension Trigger {
-    fileprivate var buttonName: String {
+    fileprivate var buttonName: LocalizedStringResource {
         switch button {
         case 1: "Right button"
         case 2: "Middle button"
@@ -281,7 +273,7 @@ extension Trigger {
 }
 
 extension Trigger.Press {
-    fileprivate var title: String {
+    fileprivate var title: LocalizedStringResource {
         switch self {
         case .click: "Click"
         case .doubleClick: "Double click"
@@ -302,7 +294,7 @@ extension Action {
         [.nothing],
     ]
 
-    fileprivate var title: String {
+    fileprivate var title: LocalizedStringResource {
         switch self {
         case .nothing: "Do Nothing"
         case .back: "Back"

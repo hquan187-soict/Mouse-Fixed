@@ -5,6 +5,8 @@ public struct Trigger: Codable, Hashable, Sendable {
         /// The button is held while the mouse moves.
         case dragUp, dragDown, dragLeft, dragRight
         case hold, doubleClick
+
+        public static let drags: [Press] = [.dragUp, .dragDown, .dragLeft, .dragRight]
     }
 
     /// Stands for `ButtonSettings.dragKey`, which has no number of its own.
@@ -91,7 +93,7 @@ public struct ButtonSettings: Codable, Equatable, Sendable {
     /// What a new user starts with. A plain click of the middle button still works as usual.
     public static var initial: ButtonSettings {
         var settings = ButtonSettings()
-        settings.assignments = [Trigger.Press.dragUp, .dragDown, .dragLeft, .dragRight].map {
+        settings.assignments = Trigger.Press.drags.map {
             let trigger = Trigger(button: 2, press: $0)
             return Assignment(trigger: trigger, action: trigger.suggestedAction)
         }
@@ -103,7 +105,7 @@ public struct ButtonSettings: Codable, Equatable, Sendable {
         guard button != 0 else { return [:] }
         if button == Trigger.dragKey {
             guard dragKey != nil else { return [:] }
-            return actions(for: 2).filter { [.dragUp, .dragDown, .dragLeft, .dragRight].contains($0.key) }
+            return actions(for: 2).filter { Trigger.Press.drags.contains($0.key) }
         }
         return Dictionary(
             assignments.filter { $0.trigger.button == button }.map { ($0.trigger.press, $0.action) },

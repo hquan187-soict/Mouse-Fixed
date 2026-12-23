@@ -97,6 +97,9 @@
 			knownRegions = (
 				en,
 				Base,
+				vi,
+				"zh-Hans",
+				ja,
 			);
 			mainGroup = A10000000000000000000006;
 			minimizedProjectReferenceProxies = 1;
@@ -144,6 +147,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
@@ -162,6 +166,7 @@
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -182,10 +187,12 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Mouse Fixed";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				MARKETING_VERSION = 0.1.0;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 hquan187-soict. MIT License.";
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.hquan187-soict.MouseFixed";
 				PRODUCT_MODULE_NAME = MouseFixed;
 				PRODUCT_NAME = "Mouse Fixed";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Debug;
 		};
@@ -202,10 +209,12 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "Mouse Fixed";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
-				MARKETING_VERSION = 0.1.0;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 hquan187-soict. MIT License.";
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.hquan187-soict.MouseFixed";
 				PRODUCT_MODULE_NAME = MouseFixed;
 				PRODUCT_NAME = "Mouse Fixed";
+				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
 			name = Release;
 		};

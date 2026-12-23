@@ -11,7 +11,7 @@ final class AppModel {
         case running
         case failed
 
-        var message: String {
+        var message: LocalizedStringResource {
             switch self {
             case .off: "Off"
             case .needsPermission: "Needs permission"
@@ -96,9 +96,6 @@ final class AppModel {
 
         updatePause()
         refresh()
-        if status == .needsPermission {
-            Permission.request()
-        }
     }
 
     /// Whether this macOS lets the screen follow a drag.
@@ -111,6 +108,11 @@ final class AppModel {
 
     func cancelCapture() {
         buttonHandler.capture(nil)
+    }
+
+    func restoreDefaults() {
+        scroll = ScrollSettings()
+        buttons = .initial
     }
 
     private func updatePause() {

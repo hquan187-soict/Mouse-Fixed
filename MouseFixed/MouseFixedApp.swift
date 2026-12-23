@@ -8,11 +8,11 @@ struct MouseFixedApp: App {
         MenuBarExtra {
             MenuContent(model: model)
         } label: {
-            Label("Mouse Fixed", systemImage: model.status == .running ? "computermouse.fill" : "computermouse")
+            MenuLabel(status: model.status)
         }
 
-        Window("Permission", id: WindowID.permission) {
-            PermissionView(model: model)
+        Window("Welcome", id: WindowID.welcome) {
+            WelcomeView(model: model)
         }
         .windowResizability(.contentSize)
 
@@ -29,8 +29,24 @@ struct MouseFixedApp: App {
 }
 
 enum WindowID {
-    static let permission = "permission"
+    static let welcome = "welcome"
     static let inspector = "inspector"
+}
+
+/// The only view that exists from the start, so it also opens the first window.
+private struct MenuLabel: View {
+    let status: AppModel.Status
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Label("Mouse Fixed", systemImage: status == .running ? "computermouse.fill" : "computermouse")
+            .task {
+                if status == .needsPermission {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: WindowID.welcome)
+                }
+            }
+    }
 }
 
 private struct MenuContent: View {
@@ -44,7 +60,7 @@ private struct MenuContent: View {
         if model.status == .needsPermission {
             Button("Grant Permission…") {
                 bringAppForward()
-                openWindow(id: WindowID.permission)
+                openWindow(id: WindowID.welcome)
             }
         }
 
