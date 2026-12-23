@@ -52,6 +52,8 @@ final class Service {
     private var clients: [Client] = []
     private var nextScan = 0.0
     private var nextSign = 0.0
+    /// The process number of the desktop, when the service had to look for it.
+    private var shell: String?
 
     init(socketPath: String, settingsPath: String) throws {
         self.settingsPath = settingsPath
@@ -94,6 +96,7 @@ final class Service {
             if time >= nextSign {
                 notify("WATCHDOG=1")
                 nextSign = time + 2
+                findDesktop()
             }
             if time >= nextScan {
                 nextScan = .infinity
@@ -203,6 +206,7 @@ final class Service {
         if let desktop = request.desktop {
             client.isHelper = true
             translator.desktop = desktop
+            log("Desktop: \(desktop.name) \(desktop.session), from the helper")
         }
         if let settings = request.settings {
             translator.settings = settings
@@ -232,12 +236,45 @@ final class Service {
         }
     }
 
+    /// The helper knows the desktop best, but right after the installation it doesn't run yet.
+    private func findDesktop() {
+        guard !clients.contains(where: \.isHelper) else { return }
+        let files = FileManager.default
+        func text(_ path: String) -> String? {
+            // Not `contentsOfFile`, which finds nothing in /proc, where every file claims to be empty.
+            guard let file = fopen(path, "r") else { return nil }
+            defer { fclose(file) }
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let size = fread(&bytes, 1, bytes.count, file)
+            return String(decoding: bytes.prefix(size), as: UTF8.self)
+        }
+        func name(of process: String) -> String? {
+            text("/proc/\(process)/comm").flatMap { Desktop.name(ofProcess: String($0.prefix { $0 != "\n" })) }
+        }
+        let folder = "/run/systemd/sessions"
+        let session = ((try? files.contentsOfDirectory(atPath: folder)) ?? [])
+            .lazy.compactMap { text("\(folder)/\($0)").flatMap(Desktop.session) }.first
+        if session == nil || shell.flatMap(name) == nil {
+            shell = session.flatMap { session in
+                ((try? files.contentsOfDirectory(atPath: "/proc")) ?? []).first { process in
+                    guard UInt32(process) != nil, name(of: process) != nil else { return false }
+                    var info = stat()
+                    // The login screen can run the same program as another user.
+                    return stat("/proc/\(process)", &info) == 0 && String(info.st_uid) == session.user
+                }
+            }
+        }
+        let desktop = Desktop(name: shell.flatMap(name) ?? "", session: session?.type ?? "")
+        guard desktop != translator.desktop else { return }
+        translator.desktop = desktop
+        log("Desktop: \(desktop.name) \(desktop.session)")
+    }
+
     private func remove(_ client: Client) {
         clients.removeAll { $0 === client }
         translator.isCapturing = clients.contains(where: \.isCapturing)
         if client.isHelper, !clients.contains(where: \.isHelper) {
-            // Nobody knows which desktop comes next.
-            translator.desktop = Desktop(name: "", session: "")
+            findDesktop()
         }
     }
 }

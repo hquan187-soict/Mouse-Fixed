@@ -11,7 +11,7 @@ import sys
 import gi
 from gi.repository import Gio, GLib
 
-VERSION = "1.0.0"
+VERSION = "1.0.3"
 APP_ID = "io.github.hquan187_soict.MouseFixed"
 SOCKET = os.environ.get("MOUSE_FIXED_SOCKET", "/run/mouse-fixed/socket")
 _ = gettext.translation("mouse-fixed", fallback=True).gettext

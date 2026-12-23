@@ -3,9 +3,10 @@
 import json
 import os
 import pathlib
-import socket
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.argv = sys.argv[:1]
@@ -55,6 +56,20 @@ session.write_text("NAME=test\nSTATE=active\n")
 assert mice(12345) == "['Test mouse']"
 session.unlink()
 print("ok: only listens to users who sit at the computer")
+
+# The sandbox must leave enough to see for finding the desktop before the helper runs.
+folder = tempfile.mkdtemp()
+os.chmod(folder, 0o755)
+shell = subprocess.Popen([shutil.copy("/bin/sleep", folder + "/gnome-shell"), "60"], user=12345)
+session = pathlib.Path("/run/systemd/sessions/mouse-fixed-test")
+session.parent.mkdir(exist_ok=True)
+session.write_text("UID=12345\nACTIVE=1\nTYPE=wayland\nCLASS=user\n")
+wait_until(lambda: "Desktop: GNOME wayland" in subprocess.run(
+    ["journalctl", "-u", UNIT, "-o", "cat"], capture_output=True, text=True).stdout, 5, "finds the desktop")
+session.unlink()
+shell.kill()
+shell.wait()
+shutil.rmtree(folder)
 
 pid = systemctl("show", "-P", "MainPID")
 os.kill(int(pid), 19)

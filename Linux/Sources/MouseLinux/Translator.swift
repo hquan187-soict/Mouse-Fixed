@@ -56,6 +56,7 @@ public struct Translator: Sendable {
         buttons.distances.drag = 120
         buttons.distances.sideways = 1500
         buttons.distances.upOrDown = 1125
+        buttons.distances.isLimited = false
         apply()
     }
 
@@ -155,8 +156,6 @@ public struct Translator: Sendable {
             output += perform(
                 buttons.move(number, by: SIMD2(Double(distance.x), Double(distance.y)), at: time), at: time)
         }
-        // The pointer stays in place while the screen follows the mouse.
-        guard !buttons.isFollowing else { return output }
         var events: [Event] = []
         if distance.x != 0 { events.append(Event(.relative, Code.relX, distance.x)) }
         if distance.y != 0 { events.append(Event(.relative, Code.relY, distance.y)) }

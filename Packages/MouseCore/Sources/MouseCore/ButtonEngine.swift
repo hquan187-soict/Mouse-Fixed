@@ -22,6 +22,7 @@ public struct ButtonEngine: Sendable {
         public var action: Action
         public var phase: Phase
         /// 0 is the start and 1 is all the way. Sideways it can go below 0, towards the opposite Space.
+        /// It stays between -1 and 1 unless `Distances.isLimited` is off.
         public var progress: Double
     }
 
@@ -38,8 +39,10 @@ public struct ButtonEngine: Sendable {
         var distance = 0.0
         var recent: [(time: Double, distance: Double)] = []
 
+        let isLimited: Bool
+
         var progress: Double {
-            min(max(distance / length, isSideways ? -1 : 0), 1)
+            isLimited ? min(max(distance / length, isSideways ? -1 : 0), 1) : distance / length
         }
     }
 
@@ -52,6 +55,8 @@ public struct ButtonEngine: Sendable {
         /// For the screen to go all the way. It takes less hand movement than the width of a screen.
         public var sideways = 500.0
         public var upOrDown = 350.0
+        /// One drag ends at the next Space. Turn off where the screen can go on to the ones after it.
+        public var isLimited = true
 
         public init() {}
     }
@@ -175,7 +180,7 @@ public struct ButtonEngine: Sendable {
             states[button] = .following(
                 Follow(
                     action: action, isSideways: isSideways, sign: along > 0 ? 1 : -1,
-                    length: isSideways ? distances.sideways : distances.upOrDown))
+                    length: isSideways ? distances.sideways : distances.upOrDown, isLimited: distances.isLimited))
             // macOS ignores a swipe that begins without a direction, so it can't begin at exactly 0.
             effects.append(.swipe(Swipe(action: action, phase: .began, progress: 0.001)))
             return effects

@@ -12,6 +12,24 @@ public struct Desktop: Codable, Equatable, Sendable {
         self.session = session
     }
 
+    /// The user and the session type in a file of /run/systemd/sessions, if somebody is sitting there.
+    public static func session(in text: String) -> (user: String, type: String)? {
+        let pairs = text.split(separator: "\n").compactMap { line -> (Substring, Substring)? in
+            let parts = line.split(separator: "=", maxSplits: 1)
+            return parts.count == 2 ? (parts[0], parts[1]) : nil
+        }
+        let values = Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        guard values["ACTIVE"] == "1", values["CLASS"]?.hasPrefix("user") == true, let user = values["UID"],
+            let type = values["TYPE"], ["wayland", "x11"].contains(type)
+        else { return nil }
+        return (String(user), String(type))
+    }
+
+    /// The desktop that a running program belongs to. The session files don't always name it, as on Debian 13.
+    public static func name(ofProcess name: String) -> String? {
+        ["gnome-shell": "GNOME", "plasmashell": "KDE", "cinnamon": "X-Cinnamon"][name]
+    }
+
     private var names: [Substring] { name.uppercased().split(separator: ":") }
 
     /// GNOME moves the screen along with three fingers on a touchpad, but only on Wayland.

@@ -208,8 +208,8 @@ func theScreenFollowsADrag(step: SIMD2<Int32>, direction: SIMD2<Double>) {
     let following = (bench.swipe * direction).sum()
     #expect(abs(following - (3.4 + 485.0 / 1500 * 34.2)) < 0.2)
     #expect((bench.swipe * SIMD2(direction.y, direction.x)).sum() == 0)
-    // The pointer waits.
-    #expect(abs(bench.sum(Code.relX)) + abs(bench.sum(Code.relY)) == 10)
+    // The pointer goes with the hand as well.
+    #expect(SIMD2(bench.sum(Code.relX), bench.sum(Code.relY)) == step &* 100)
 
     bench.button(middle, false)
     bench.wait(1)
@@ -304,6 +304,37 @@ func theScreenFollowsADrag(step: SIMD2<Int32>, direction: SIMD2<Double>) {
 }
 
 // MARK: Settings
+
+@Test func onlyASessionInUseCounts() {
+    func type(_ type: String, active: Int = 1, class: String = "user") -> String? {
+        let session = Desktop.session(
+            in: "# This is private data. Do not parse.\nUID=1000\nACTIVE=\(active)\nTYPE=\(type)\nCLASS=\(`class`)\n")
+        #expect(session == nil || session?.user == "1000")
+        return session?.type
+    }
+    #expect(type("wayland") == "wayland")
+    #expect(type("x11") == "x11")
+    #expect(type("wayland", active: 0) == nil)
+    #expect(type("wayland", class: "greeter") == nil)
+    #expect(type("unspecified", class: "manager") == nil)
+}
+
+/// Like the prototype, which felt right on a real desktop.
+@Test func oneDragCanPassSeveralWorkspaces() {
+    var bench = Bench()
+    bench.button(middle, true)
+    bench.drag(-5, 0, steps: 700)
+    bench.wait(0.05)
+    #expect(abs(bench.swipe.x + 3.4 + 3485.0 / 1500 * 34.2) < 0.3)
+    // The screen turns around with the hand, wherever it is.
+    let far = bench.swipe.x
+    bench.drag(5, 0, steps: 100)
+    bench.wait(0.05)
+    #expect(abs(bench.swipe.x - far - 500.0 / 1500 * 34.2) < 0.3)
+    // The pad ends somewhere.
+    bench.drag(-40, 0, steps: 500)
+    #expect(bench.pad.filter { $0.code == Code.absTouchX }.allSatisfy { $0.value > 0 && $0.value < Translator.padSize.width })
+}
 
 /// The settings window is written in another language and has to agree on this.
 @Test func settingsKeepTheirFormat() throws {

@@ -146,19 +146,22 @@ class ServiceTest(unittest.TestCase):
         self.ask(helper, desktop={"name": "GNOME", "session": "wayland"})
         time.sleep(0.05)
         self.fake.send((KEY, MIDDLE, 1))
-        touches = []
+        touches, moves = [], []
         for _ in range(100):
             self.fake.send((REL, X, 5))
             touches += collect(self.pad, 0.002)
+            moves += collect(self.mouse, 0.0005)  # The kernel drops what waits for too long.
         self.fake.send((KEY, MIDDLE, 0))
         touches += collect(self.pad, 0.3)
         self.assertEqual(len([e for e in touches if e[:2] == (ABS, TOUCH_ID) and e[2] >= 0]), 3)
         self.assertEqual(touches.count((ABS, TOUCH_ID, -1)), 3)
         x = [value for kind, code, value in touches if (kind, code) == (ABS, X)]
         self.assertTrue(4000 < x[-1] - x[0] < 5800, x[-1] - x[0])
-        self.assertEqual([e for e in collect(self.mouse, 0.1) if e[0] == KEY], [])
+        moves += collect(self.mouse, 0.1)
+        self.assertEqual([e for e in moves if e[0] == KEY], [])
+        self.assertEqual(total(moves, X), 500, "the pointer follows the hand during a drag")
 
-        # Without the helper nobody knows if the desktop has gestures, so keys do it.
+        # Without the helper and a session nobody knows if the desktop has gestures, so keys do it.
         helper.close()
         time.sleep(0.1)
         self.fake.send((KEY, MIDDLE, 1))
@@ -167,6 +170,30 @@ class ServiceTest(unittest.TestCase):
         self.fake.send((KEY, MIDDLE, 0))
         self.assertEqual([code for _, code, value in collect(self.keyboard, 0.2) if value], [29, 56, 106])
         self.assertEqual(collect(self.pad, 0.05), [])
+
+    def test_a_drag_works_before_the_helper_runs(self):
+        """Like right after the installation, when nobody has opened the window yet."""
+        session = "/run/systemd/sessions/mouse-fixed-test"
+        os.makedirs(os.path.dirname(session), exist_ok=True)
+        self.addCleanup(os.unlink, session)
+        with open(session, "w") as file:
+            file.write("UID=1000\nACTIVE=1\nSTATE=active\nTYPE=wayland\nCLASS=user\n")
+        # Debian 13 doesn't say which desktop it is, only the running programs do.
+        program = shutil.copy("/bin/sleep", self.folder + "/gnome-shell")
+        os.chmod(self.folder, 0o755)
+        shell = subprocess.Popen([program, "60"], user=1000)
+        self.addCleanup(shell.wait)
+        self.addCleanup(shell.kill)
+        time.sleep(2.2)
+        self.fake.send((KEY, MIDDLE, 1))
+        touches = []
+        for _ in range(100):
+            self.fake.send((REL, Y, -5))
+            touches += collect(self.pad, 0.002)
+        self.fake.send((KEY, MIDDLE, 0))
+        touches += collect(self.pad, 0.3)
+        self.assertEqual(touches.count((ABS, TOUCH_ID, -1)), 3)
+        self.assertEqual(collect(self.keyboard, 0.05), [])
 
     def test_settings_are_used_and_kept(self):
         client = self.connect()

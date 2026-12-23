@@ -109,7 +109,10 @@ struct Touchpad {
     private var point: SIMD2<Int32> {
         guard let touch else { return .zero }
         let distance = Self.leadIn.prefix(touch.lead).reduce(0, +) + touch.position
-        let center = SIMD2(Self.width, Self.height) / 2 + touch.direction * distance
+        // The fingers stop at the edge.
+        let edge = SIMD2(Self.fingerGap + 1, 1)
+        let center = (SIMD2(Self.width, Self.height) / 2 + touch.direction * distance)
+            .clamped(lowerBound: edge, upperBound: SIMD2(Self.width, Self.height) - edge)
         return SIMD2(Self.units(center.x), Self.units(center.y))
     }
 
