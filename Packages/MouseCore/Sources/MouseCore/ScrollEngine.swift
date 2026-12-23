@@ -1,25 +1,34 @@
-import Foundation
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#else
+    import Musl
+#endif
 
 /// Turns wheel notches into a glide that starts softly and slows down to a stop.
 ///
 /// The motion follows a critically damped spring, solved exactly for any time step,
 /// so the frame rate changes neither the distance nor the feel.
 public struct ScrollEngine: Sendable {
-    private static let pixelsPerNotch = 50.0
     /// Up to this many notches per second every notch moves the same distance. Faster scrolling moves further.
     private static let steadyRate = 8.0
     private static let maxAcceleration = 4.0
 
+    private let notchDistance: Double
     /// Vertical in x, horizontal in y, each -1, 0 or 1.
     private var direction = SIMD2<Int>.zero
     private var remaining = 0.0
     private var velocity = 0.0
-    /// The part of a pixel that is still owed, because events carry whole pixels.
+    /// The part of a unit that is still owed, because events carry whole units.
     private var fraction = 0.0
     private var lastNotch = -Double.infinity
     private var lastGap = Double.infinity
 
-    public init() {}
+    /// How far one slow notch scrolls. The unit is the one that the events of the system use, pixels on macOS.
+    public init(notchDistance: Double = 50) {
+        self.notchDistance = notchDistance
+    }
 
     public var isMoving: Bool { remaining > 0 }
 
@@ -33,12 +42,12 @@ public struct ScrollEngine: Sendable {
         // The mean of two gaps evens out notches that Bluetooth delivers in pairs.
         let rate = 2 / max(gap + lastGap, 0.001)
         let acceleration = min(max(rate / Self.steadyRate, 1), Self.maxAcceleration)
-        remaining += Self.pixelsPerNotch * speed * acceleration
+        remaining += notchDistance * speed * acceleration
         lastNotch = time
         lastGap = gap
     }
 
-    /// Moves time forward and returns the whole pixels to scroll now.
+    /// Moves time forward and returns the whole units to scroll now.
     public mutating func step(by time: Double, smoothness: ScrollSettings.Smoothness) -> SIMD2<Int> {
         guard isMoving else { return .zero }
         let rate = smoothness.settleRate
@@ -53,14 +62,22 @@ public struct ScrollEngine: Sendable {
         fraction += remaining - left
         remaining = left
 
-        // The tiny extra keeps rounding errors from holding back a finished pixel.
-        let pixels = (fraction + 1e-6).rounded(.down)
-        fraction -= pixels
-        return direction &* Int(pixels)
+        // The tiny extra keeps rounding errors from holding back a finished unit.
+        let units = (fraction + 1e-6).rounded(.down)
+        fraction -= units
+        return direction &* Int(units)
+    }
+
+    /// Scrolls up to `distance` units at once and goes on at full speed, for systems that hold back the start of a glide.
+    public mutating func skip(_ distance: Int, smoothness: ScrollSettings.Smoothness) -> SIMD2<Int> {
+        let units = min(Double(distance), remaining.rounded(.down))
+        remaining -= units
+        velocity = smoothness.settleRate * remaining
+        return direction &* Int(units)
     }
 
     public mutating func stop() {
-        self = ScrollEngine()
+        self = ScrollEngine(notchDistance: notchDistance)
     }
 }
 

@@ -1,0 +1,547 @@
+#!/usr/bin/python3
+"""The settings window of Mouse Fixed.
+
+With --agent it is the helper instead, which stays in the session, tells the service about the desktop and opens apps.
+"""
+import gettext
+import json
+import os
+import sys
+
+import gi
+from gi.repository import Gio, GLib
+
+VERSION = "1.0.0"
+APP_ID = "io.github.hquan187_soict.MouseFixed"
+SOCKET = os.environ.get("MOUSE_FIXED_SOCKET", "/run/mouse-fixed/socket")
+_ = gettext.translation("mouse-fixed", fallback=True).gettext
+
+
+class Service:
+    """The connection to the program that has the mouse. Connects again whenever it is lost."""
+
+    def __init__(self, on_connect, on_reply, on_lost=lambda: None):
+        self.on_connect, self.on_reply, self.on_lost = on_connect, on_reply, on_lost
+        self.connection = None
+        self.connect()
+
+    def connect(self):
+        address = Gio.UnixSocketAddress.new(SOCKET)
+        Gio.SocketClient().connect_async(address, None, self.connected)
+        return GLib.SOURCE_REMOVE
+
+    def connected(self, client, result):
+        try:
+            self.connection = client.connect_finish(result)
+        except GLib.Error:
+            return self.lost()
+        self.input = Gio.DataInputStream.new(self.connection.get_input_stream())
+        self.read()
+        self.on_connect()
+
+    def read(self):
+        self.input.read_line_async(GLib.PRIORITY_DEFAULT, None, self.received)
+
+    def received(self, stream, result):
+        try:
+            line, _length = stream.read_line_finish_utf8(result)
+        except GLib.Error:
+            line = None
+        if line is None:
+            return self.lost()
+        self.on_reply(json.loads(line))
+        self.read()
+
+    def lost(self):
+        self.connection = None
+        self.on_lost()
+        GLib.timeout_add_seconds(2, self.connect)
+
+    def send(self, **request):
+        if self.connection is None:
+            return
+        try:
+            self.connection.get_output_stream().write_all((json.dumps(request) + "\n").encode())
+        except GLib.Error:
+            pass  # The reader notices it as well and connects again.
+
+
+def run_agent():
+    def open_app(reply):
+        for app in Gio.AppInfo.get_all():
+            if app.get_id() == reply.get("open"):
+                try:
+                    app.launch([], None)
+                except GLib.Error as error:
+                    print(error.message, file=sys.stderr)
+
+    def start(app):
+        app.hold()
+        desktop = {"name": os.environ.get("XDG_CURRENT_DESKTOP", ""), "session": os.environ.get("XDG_SESSION_TYPE", "")}
+        app.service = Service(lambda: app.service.send(desktop=desktop), open_app)
+
+    # A second one ends at once, because the first one has the name.
+    app = Gio.Application(application_id=APP_ID + ".Agent")
+    app.connect("startup", start)
+    app.connect("activate", lambda app: None)
+    return app.run()
+
+
+if "--agent" in sys.argv:
+    sys.exit(run_agent())
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gtk  # noqa: E402
+
+DESKTOP = os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+IS_GNOME, IS_KDE = "GNOME" in DESKTOP, "KDE" in DESKTOP
+CAN_FOLLOW = IS_GNOME and os.environ.get("XDG_SESSION_TYPE") == "wayland"
+
+DRAGS = {
+    "dragUp": _("Hold and drag up"),
+    "dragDown": _("Hold and drag down"),
+    "dragLeft": _("Hold and drag left"),
+    "dragRight": _("Hold and drag right"),
+}
+CLICKS = {"click": _("Click"), "hold": _("Hold"), "doubleClick": _("Double click")}
+PRESSES = CLICKS | DRAGS
+ACTIONS = {
+    "back": _("Back"),
+    "forward": _("Forward"),
+    "missionControl": _("Show Overview") if IS_GNOME else _("Show All Windows"),
+    "appExpose": _("Close Overview") if IS_GNOME else _("Show Windows of This App"),
+    "showDesktop": _("Show Desktop"),
+    "spaceLeft": _("Left Workspace"),
+    "spaceRight": _("Right Workspace"),
+    "nothing": _("Do Nothing"),
+}
+SMOOTHNESS = {"off": _("Off"), "medium": _("Medium"), "high": _("High")}
+
+
+def suggested_action(button, press):
+    """The same as `Trigger.suggestedAction` in MouseCore."""
+    special = {"dragDown": "appExpose", "dragLeft": "spaceRight", "dragRight": "spaceLeft"}
+    if press == "click" and button in (3, 4):
+        return {"back" if button == 3 else "forward": {}}
+    return {special.get(press, "missionControl"): {}}
+
+
+def button_name(button):
+    return {1: _("Right button"), 2: _("Middle button")}.get(button) or _("Button %d") % (button + 1)
+
+
+def action_name(action):
+    kind, value = next(iter(action.items()))
+    if kind == "shortcut":
+        return _("Press %s") % value["_0"]["label"]
+    if kind == "openApp":
+        app = next((app for app in Gio.AppInfo.get_all() if app.get_id() == value["path"]), None)
+        return _("Open %s") % (app.get_display_name() if app else value["path"].removesuffix(".desktop"))
+    return ACTIONS[kind]
+
+
+def drop_down(names, selected, label, on_change):
+    widget = Gtk.DropDown(model=Gtk.StringList.new(names), selected=selected, valign=Gtk.Align.CENTER)
+    widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
+    widget.connect("notify::selected", lambda *_args: on_change(widget.get_selected()))
+    return widget
+
+
+class Prompt(Adw.Dialog):
+    """A small dialog with one sentence, that waits for something to be pressed."""
+
+    def __init__(self, title, text):
+        super().__init__(title=title, content_width=380)
+        self.label = Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER)
+        cancel = Gtk.Button(label=_("Cancel"), halign=Gtk.Align.CENTER)
+        cancel.connect("clicked", lambda _button: self.close())
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=18,
+            margin_top=12, margin_bottom=24, margin_start=24, margin_end=24)
+        box.append(self.label)
+        box.append(cancel)
+        view = Adw.ToolbarView(content=box)
+        view.add_top_bar(Adw.HeaderBar())
+        self.set_child(view)
+
+
+class KeysPrompt(Prompt):
+    def __init__(self, on_keys):
+        super().__init__(_("Press a keyboard shortcut"), _("Press the keys that the mouse button should press for you."))
+        self.on_keys = on_keys
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.pressed)
+        self.add_controller(keys)
+        self.connect("map", lambda _dialog: self.surface().inhibit_system_shortcuts(None))
+        self.connect("closed", lambda _dialog: self.surface().restore_system_shortcuts())
+
+    def surface(self):
+        return self.window.get_surface()
+
+    def present(self, window):
+        self.window = window
+        super().present(window)
+
+    def pressed(self, _controller, value, code, state):
+        if self.get_display().map_keycode(code)[0] is False or Gdk.keyval_name(value) in MODIFIERS:
+            return False
+        masks = (
+            (Gdk.ModifierType.SHIFT_MASK, 1), (Gdk.ModifierType.CONTROL_MASK, 2),
+            (Gdk.ModifierType.ALT_MASK, 4), (Gdk.ModifierType.SUPER_MASK, 8))
+        # The key as it is without Shift, so Shift and 1 is not called Shift+!.
+        plain = self.get_display().map_keycode(code)[2][0]
+        modifiers = state & (masks[0][0] | masks[1][0] | masks[2][0] | masks[3][0])
+        self.on_keys({
+            # X11 and Wayland count the keys of the kernel from 8.
+            "keyCode": code - 8,
+            "flags": sum(flag for mask, flag in masks if state & mask),
+            "label": Gtk.accelerator_get_label(plain, modifiers),
+        })
+        self.close()
+        return True
+
+
+MODIFIERS = {
+    name + side for name in ("Shift", "Control", "Alt", "Super", "Meta", "Hyper") for side in ("_L", "_R")
+} | {"ISO_Level3_Shift", "Caps_Lock", "Num_Lock"}
+
+
+class AppPrompt(Adw.Dialog):
+    def __init__(self, on_app):
+        super().__init__(title=_("Choose an App"), content_width=400, content_height=500)
+        search = Gtk.SearchEntry(placeholder_text=_("Search"), hexpand=True)
+        apps = Gtk.ListBox(
+            selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"], valign=Gtk.Align.START,
+            margin_top=6, margin_bottom=18, margin_start=18, margin_end=18)
+        for app in sorted(Gio.AppInfo.get_all(), key=lambda app: app.get_display_name().casefold()):
+            if app.should_show() and app.get_id():
+                row = Adw.ActionRow(title=app.get_display_name(), use_markup=False, activatable=True)
+                row.add_prefix(Gtk.Image(gicon=app.get_icon(), pixel_size=32))
+                row.app = app.get_id()
+                apps.append(row)
+        apps.set_filter_func(lambda row: search.get_text().casefold() in row.get_title().casefold())
+        search.connect("search-changed", lambda _entry: apps.invalidate_filter())
+
+        def chosen(_list, row):
+            on_app(row.app)
+            self.close()
+
+        apps.connect("row-activated", chosen)
+        header = Adw.HeaderBar(title_widget=search)
+        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=apps, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        view.add_top_bar(header)
+        self.set_child(view)
+        self.set_focus(search)
+
+
+class Assignments(Adw.PreferencesGroup):
+    """The buttons with their actions, for some kinds of press."""
+
+    def __init__(self, window, presses, title, description):
+        super().__init__(title=title, description=description)
+        self.window, self.presses, self.rows = window, presses, []
+        add = Gtk.Button(label=_("Add…"), valign=Gtk.Align.CENTER)
+        add.connect("clicked", lambda _button: self.capture())
+        self.set_header_suffix(add)
+
+    @property
+    def assignments(self):
+        return self.window.settings["buttons"]["assignments"]
+
+    def free_presses(self, button):
+        used = {a["trigger"]["press"] for a in self.assignments if a["trigger"]["button"] == button}
+        return [press for press in self.presses if press not in used]
+
+    def rebuild(self):
+        for row in self.rows:
+            self.remove(row)
+        self.rows = [self.row(a) for a in self.assignments if a["trigger"]["press"] in self.presses]
+        for row in self.rows:
+            self.add(row)
+
+    def changed(self):
+        self.window.save()
+        # Not while the menu that caused this is still closing.
+        GLib.idle_add(self.rebuild)
+
+    def row(self, assignment):
+        trigger, action = assignment["trigger"], assignment["action"]
+        kind = next(iter(action))
+        row = Adw.ActionRow(title=button_name(trigger["button"]))
+
+        free = self.free_presses(trigger["button"])
+        presses = [press for press in self.presses if press == trigger["press"] or press in free]
+
+        def set_press(index):
+            trigger["press"] = presses[index]
+            self.changed()
+
+        row.add_suffix(drop_down(
+            [PRESSES[press] for press in presses], presses.index(trigger["press"]), _("When"), set_press))
+
+        # Only KDE shows the windows of one app, and in GNOME only a drag can close the overview.
+        kinds = [k for k in ACTIONS if k != "appExpose" or k == kind or IS_KDE or CAN_FOLLOW and self.presses is DRAGS]
+        choices = [{k: {}} for k in kinds]
+        if action not in choices:
+            choices.insert(0, action)
+
+        def set_action(index):
+            if index < len(choices):
+                assignment["action"] = choices[index]
+                return self.changed()
+            GLib.idle_add(self.rebuild)
+            if index == len(choices):
+                KeysPrompt(lambda keys: self.set_action(assignment, {"shortcut": {"_0": keys}})).present(self.window)
+            else:
+                AppPrompt(lambda app: self.set_action(assignment, {"openApp": {"path": app}})).present(self.window)
+
+        names = [action_name(choice) for choice in choices] + [_("Keyboard Shortcut…"), _("Open App…")]
+        row.add_suffix(drop_down(names, choices.index(action), _("Action"), set_action))
+
+        remove = Gtk.Button(
+            icon_name="user-trash-symbolic", tooltip_text=_("Remove"), valign=Gtk.Align.CENTER, css_classes=["flat"])
+
+        def removed(_button):
+            self.assignments.remove(assignment)
+            self.changed()
+
+        remove.connect("clicked", removed)
+        row.add_suffix(remove)
+        return row
+
+    def set_action(self, assignment, action):
+        assignment["action"] = action
+        self.changed()
+
+    def capture(self):
+        self.prompt = Prompt(
+            _("Press a mouse button"),
+            _("Press the button you want to set up. If nothing happens, the mouse does not report that button, "
+              "so it can't have an action."))
+        self.prompt.connect("closed", lambda _dialog: self.window.capture(None))
+        self.prompt.present(self.window)
+        self.window.capture(self.captured)
+
+    def captured(self, button):
+        free = self.free_presses(button)
+        if not free:
+            self.prompt.label.set_label(
+                _("%s already has an action for every kind of press. Press another button.") % button_name(button))
+            return self.window.capture(self.captured)
+        # The right and middle buttons keep their normal click unless the user decides otherwise.
+        press = next((p for p in free if p != "click" or button > 2), free[0])
+        self.assignments.append(
+            {"trigger": {"button": button, "press": press}, "action": suggested_action(button, press)})
+        self.changed()
+        self.prompt.close()
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Mouse Fixed", default_width=700, default_height=600)
+        self.settings = self.defaults = self.on_button = None
+        self.is_showing = False
+
+        self.stack = Adw.ViewStack()
+        for name, title, icon, groups in (
+            ("general", _("General"), "preferences-system-symbolic", self.general()),
+            ("scrolling", _("Scrolling"), "view-continuous-symbolic", self.scrolling()),
+            ("buttons", _("Buttons"), "input-mouse-symbolic", self.buttons()),
+            ("gestures", _("Gestures"), "input-touchpad-symbolic", self.gestures()),
+        ):
+            page = Adw.PreferencesPage()
+            for group in groups:
+                page.add(group)
+            self.stack.add_titled_with_icon(page, name, title, icon)
+
+        header = Adw.HeaderBar(
+            title_widget=Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE))
+        about = Gtk.Button(icon_name="help-about-symbolic", tooltip_text=_("About"))
+        about.connect("clicked", lambda _button: self.about())
+        header.pack_end(about)
+        self.view = Adw.ToolbarView(content=self.stack)
+        self.view.add_top_bar(header)
+        self.set_content(self.view)
+
+        self.lost()
+        self.service = Service(lambda: self.service.send(get=True), self.reply, self.lost)
+        GLib.timeout_add_seconds(2, self.refresh)
+
+    # MARK: Pages
+
+    def switch(self, title, section, key, subtitle=""):
+        row = Adw.SwitchRow(title=title, subtitle=subtitle)
+
+        def toggled(*_args):
+            if not self.is_showing:
+                (self.settings[section] if section else self.settings)[key] = row.get_active()
+                self.save()
+
+        row.connect("notify::active", toggled)
+        return row
+
+    def general(self):
+        self.enabled = self.switch(_("Enable Mouse Fixed"), None, "isEnabled")
+        self.status = Adw.ActionRow(title=_("Status"), use_markup=False, css_classes=["property"])
+        first = Adw.PreferencesGroup()
+        first.add(self.enabled)
+        first.add(self.status)
+
+        restore = Adw.ButtonRow(title=_("Restore Defaults…")) if hasattr(Adw, "ButtonRow") else Adw.ActionRow(
+            title=_("Restore Defaults…"), activatable=True)
+        restore.connect("activated", lambda _row: self.restore())
+        second = Adw.PreferencesGroup()
+        second.add(restore)
+        self.restore_row = restore
+        return first, second
+
+    def scrolling(self):
+        self.smoothness = Adw.ComboRow(
+            title=_("Smooth scrolling"), model=Gtk.StringList.new(list(SMOOTHNESS.values())))
+
+        def smoothness_changed(*_args):
+            if not self.is_showing:
+                self.settings["scroll"]["smoothness"] = list(SMOOTHNESS)[self.smoothness.get_selected()]
+                self.save()
+            self.speed_row.set_sensitive(self.smoothness.get_selected() != 0)
+
+        self.smoothness.connect("notify::selected", smoothness_changed)
+
+        self.speed = Gtk.Scale(
+            adjustment=Gtk.Adjustment(lower=0.5, upper=3, step_increment=0.25, page_increment=0.5),
+            width_request=280, valign=Gtk.Align.CENTER)
+        self.speed.update_property([Gtk.AccessibleProperty.LABEL], [_("Speed")])
+        self.speed.add_mark(0.5, Gtk.PositionType.BOTTOM, _("Slow"))
+        self.speed.add_mark(1, Gtk.PositionType.BOTTOM, None)
+        self.speed.add_mark(3, Gtk.PositionType.BOTTOM, _("Fast"))
+
+        def speed_changed(_scale):
+            speed = round(self.speed.get_value() * 4) / 4
+            if not self.is_showing and speed != self.settings["scroll"]["speed"]:
+                self.settings["scroll"]["speed"] = speed
+                self.save()
+
+        self.speed.connect("value-changed", speed_changed)
+        self.speed_row = Adw.ActionRow(title=_("Speed"))
+        self.speed_row.add_suffix(self.speed)
+
+        self.vertical = self.switch(_("Reverse vertical direction"), "scroll", "reverseVertical")
+        self.horizontal = self.switch(_("Reverse horizontal direction"), "scroll", "reverseHorizontal")
+        group = Adw.PreferencesGroup(description=_("The touchpad is not affected."))
+        for row in (self.smoothness, self.speed_row, self.vertical, self.horizontal):
+            group.add(row)
+        return (group,)
+
+    def buttons(self):
+        self.clicks = Assignments(
+            self, CLICKS, _("Buttons"),
+            _("Buttons without an action work as usual. The left button can't be changed."))
+        return (self.clicks,)
+
+    def gestures(self):
+        self.drags = Assignments(
+            self, DRAGS, _("Gestures"),
+            _("Hold a mouse button and move the mouse. A short press still works as a normal click."))
+        self.follows = self.switch(
+            _("Follow the mouse"), "buttons", "followsMouse",
+            _("While you drag, workspaces and the overview move with your hand, like on a touchpad.")
+            if CAN_FOLLOW else _("This only works in GNOME on Wayland."))
+        self.follows.set_sensitive(CAN_FOLLOW)
+        group = Adw.PreferencesGroup()
+        group.add(self.follows)
+        return self.drags, group
+
+    # MARK: Settings
+
+    def reply(self, reply):
+        if "mice" in reply:
+            mice = ", ".join(reply["mice"])
+            is_enabled = reply["settings"]["isEnabled"]
+            self.status.set_subtitle(
+                _("Off") if not is_enabled else _("Running: %s") % mice if mice else _("No mouse found"))
+            if self.settings is None:
+                self.settings, self.defaults = reply["settings"], reply["defaults"]
+                self.show_settings()
+        if "button" in reply and self.on_button:
+            self.on_button(reply["button"])
+        if "error" in reply:
+            self.status.set_subtitle(reply["error"])
+
+    def lost(self):
+        self.settings = None
+        self.status.set_subtitle(_("The background service is not running."))
+        self.set_usable(False)
+
+    def set_usable(self, is_usable):
+        for widget in (self.enabled, self.restore_row, *self.pages()):
+            widget.set_sensitive(is_usable)
+
+    def pages(self):
+        return [self.stack.get_child_by_name(name) for name in ("scrolling", "buttons", "gestures")]
+
+    def show_settings(self):
+        scroll, buttons = self.settings["scroll"], self.settings["buttons"]
+        self.is_showing = True
+        self.enabled.set_active(self.settings["isEnabled"])
+        self.smoothness.set_selected(list(SMOOTHNESS).index(scroll["smoothness"]))
+        self.speed.set_value(scroll["speed"])
+        self.vertical.set_active(scroll["reverseVertical"])
+        self.horizontal.set_active(scroll["reverseHorizontal"])
+        self.follows.set_active(buttons["followsMouse"] and CAN_FOLLOW)
+        self.is_showing = False
+        self.clicks.rebuild()
+        self.drags.rebuild()
+        self.set_usable(True)
+
+    def save(self):
+        self.service.send(settings=self.settings)
+
+    def refresh(self):
+        # Without this a mouse that was just plugged in would not appear.
+        self.service.send(get=True)
+        return GLib.SOURCE_CONTINUE
+
+    def capture(self, on_button):
+        self.on_button = on_button
+        self.service.send(capture=on_button is not None)
+
+    def restore(self):
+        dialog = Adw.AlertDialog(
+            heading=_("Restore the default settings?"),
+            body=_("Your settings for scrolling, buttons and gestures will be lost."))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("restore", _("Restore Defaults"))
+        dialog.set_response_appearance("restore", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answered(_dialog, response):
+            if response == "restore":
+                self.settings = json.loads(json.dumps(self.defaults))
+                self.save()
+                self.show_settings()
+
+        dialog.connect("response", answered)
+        dialog.present(self)
+
+    def about(self):
+        Adw.AboutDialog(
+            application_name="Mouse Fixed", application_icon=APP_ID, version=VERSION,
+            comments=_("Smooth scrolling and touchpad gestures for any mouse."),
+            website="https://github.com/hquan187-soict/Mouse-Fixed", license_type=Gtk.License.MIT_X11,
+            copyright="Copyright © 2026 hquan187-soict").present(self)
+
+
+def activate(app):
+    window = app.get_active_window()
+    if window is None:
+        window = Window(app)
+        # Gestures and opening apps need the helper. Right after the installation nothing has started it yet.
+        Gio.Subprocess.new([sys.executable, os.path.abspath(__file__), "--agent"], Gio.SubprocessFlags.NONE)
+    window.present()
+
+
+if __name__ == "__main__":
+    GLib.set_prgname(APP_ID)
+    app = Adw.Application(application_id=APP_ID)
+    app.connect("activate", activate)
+    sys.exit(app.run(sys.argv))

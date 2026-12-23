@@ -33,13 +33,27 @@ public struct ButtonEngine: Sendable {
         let isSideways: Bool
         /// 1 when the drag goes right or down, -1 when it goes left or up.
         let sign: Double
+        /// How far the mouse goes for all the way.
+        let length: Double
         var distance = 0.0
         var recent: [(time: Double, distance: Double)] = []
 
-        /// Going all the way takes less hand movement than the width of a screen.
         var progress: Double {
-            isSideways ? min(max(distance / 500, -1), 1) : min(max(distance / 350, 0), 1)
+            min(max(distance / length, isSideways ? -1 : 0), 1)
         }
+    }
+
+    /// How far the mouse has to move, in the unit of the system's move events.
+    public struct Distances: Sendable {
+        /// Before a press counts as a drag. Less is a shaky click.
+        public var drag = 40.0
+        /// The same for a drag that the screen follows. It starts early because nothing is final until the button is up.
+        public var follow = 15.0
+        /// For the screen to go all the way. It takes less hand movement than the width of a screen.
+        public var sideways = 500.0
+        public var upOrDown = 350.0
+
+        public init() {}
     }
 
     private enum State {
@@ -55,12 +69,9 @@ public struct ButtonEngine: Sendable {
 
     /// How long a button stays down before it counts as a hold.
     private static let holdTime = 0.4
-    /// How far the mouse moves before a press counts as a drag. Less is a shaky click.
-    private static let dragDistance = 40.0
-    /// The same for a drag that the screen follows. It starts early because nothing is final until the button is up.
-    private static let followDistance = 15.0
 
     public var settings = ButtonSettings()
+    public var distances = Distances()
     /// The longest time between the starts of two clicks of a double click.
     public var doubleClickTime = 0.5
     /// Turn off when the Mac can't move the screen step by step.
@@ -117,7 +128,7 @@ public struct ButtonEngine: Sendable {
         case .following(let follow):
             let speed = follow.recent.filter { time - $0.time <= Follow.memory }.reduce(0) { $0 + $1.distance }
             let isPulledBack = speed * follow.distance < 0
-            let isShaky = abs(follow.distance) < Self.dragDistance - Self.followDistance
+            let isShaky = abs(follow.distance) < distances.drag - distances.follow
             effects.append(
                 .swipe(
                     Swipe(
@@ -157,16 +168,19 @@ public struct ButtonEngine: Sendable {
         let direction: Trigger.Press = isSideways ? (along > 0 ? .dragRight : .dragLeft) : (along > 0 ? .dragDown : .dragUp)
         let action = actions[direction]
         if let action, canFollow, settings.followsMouse, action.canFollow {
-            guard abs(along) >= Self.followDistance else {
+            guard abs(along) >= distances.follow else {
                 states[button] = .pressed(at: start, moved: moved)
                 return effects
             }
-            states[button] = .following(Follow(action: action, isSideways: isSideways, sign: along > 0 ? 1 : -1))
+            states[button] = .following(
+                Follow(
+                    action: action, isSideways: isSideways, sign: along > 0 ? 1 : -1,
+                    length: isSideways ? distances.sideways : distances.upOrDown))
             // macOS ignores a swipe that begins without a direction, so it can't begin at exactly 0.
             effects.append(.swipe(Swipe(action: action, phase: .began, progress: 0.001)))
             return effects
         }
-        guard abs(along) >= Self.dragDistance else {
+        guard abs(along) >= distances.drag else {
             states[button] = .pressed(at: start, moved: moved)
             return effects
         }

@@ -1,0 +1,203 @@
+msgid ""
+msgstr ""
+"Language: vi\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Hold and drag up"
+msgstr "Giữ rồi kéo lên"
+
+msgid "Hold and drag down"
+msgstr "Giữ rồi kéo xuống"
+
+msgid "Hold and drag left"
+msgstr "Giữ rồi kéo sang trái"
+
+msgid "Hold and drag right"
+msgstr "Giữ rồi kéo sang phải"
+
+msgid "Click"
+msgstr "Bấm"
+
+msgid "Hold"
+msgstr "Giữ"
+
+msgid "Double click"
+msgstr "Bấm đúp"
+
+msgid "Back"
+msgstr "Quay lại"
+
+msgid "Forward"
+msgstr "Tiến tới"
+
+msgid "Show Overview"
+msgstr "Mở tổng quan"
+
+msgid "Show All Windows"
+msgstr "Hiện mọi cửa sổ"
+
+msgid "Close Overview"
+msgstr "Đóng tổng quan"
+
+msgid "Show Windows of This App"
+msgstr "Hiện cửa sổ của ứng dụng này"
+
+msgid "Show Desktop"
+msgstr "Hiện màn hình nền"
+
+msgid "Left Workspace"
+msgstr "Không gian bên trái"
+
+msgid "Right Workspace"
+msgstr "Không gian bên phải"
+
+msgid "Do Nothing"
+msgstr "Không làm gì"
+
+msgid "Off"
+msgstr "Tắt"
+
+msgid "Medium"
+msgstr "Vừa"
+
+msgid "High"
+msgstr "Cao"
+
+msgid "Right button"
+msgstr "Nút phải"
+
+msgid "Middle button"
+msgstr "Nút giữa"
+
+msgid "Button %d"
+msgstr "Nút %d"
+
+msgid "Press %s"
+msgstr "Nhấn %s"
+
+msgid "Open %s"
+msgstr "Mở %s"
+
+msgid "Cancel"
+msgstr "Hủy"
+
+msgid "Press a keyboard shortcut"
+msgstr "Nhấn một phím tắt"
+
+msgid "Press the keys that the mouse button should press for you."
+msgstr "Nhấn tổ hợp phím mà nút chuột sẽ nhấn thay bạn."
+
+msgid "Choose an App"
+msgstr "Chọn ứng dụng"
+
+msgid "Search"
+msgstr "Tìm kiếm"
+
+msgid "Add…"
+msgstr "Thêm…"
+
+msgid "When"
+msgstr "Khi"
+
+msgid "Keyboard Shortcut…"
+msgstr "Phím tắt…"
+
+msgid "Open App…"
+msgstr "Mở ứng dụng…"
+
+msgid "Action"
+msgstr "Hành động"
+
+msgid "Remove"
+msgstr "Xóa"
+
+msgid "Press a mouse button"
+msgstr "Bấm một nút chuột"
+
+msgid "Press the button you want to set up. If nothing happens, the mouse does not report that button, so it can't have an action."
+msgstr "Bấm nút bạn muốn gán. Nếu không có gì xảy ra nghĩa là chuột không báo nút đó nên không gán được."
+
+msgid "%s already has an action for every kind of press. Press another button."
+msgstr "%s đã có hành động cho mọi kiểu bấm. Hãy bấm nút khác."
+
+msgid "General"
+msgstr "Chung"
+
+msgid "Scrolling"
+msgstr "Cuộn"
+
+msgid "Buttons"
+msgstr "Nút chuột"
+
+msgid "Gestures"
+msgstr "Cử chỉ"
+
+msgid "About"
+msgstr "Giới thiệu"
+
+msgid "Enable Mouse Fixed"
+msgstr "Bật Mouse Fixed"
+
+msgid "Status"
+msgstr "Trạng thái"
+
+msgid "Restore Defaults…"
+msgstr "Khôi phục mặc định…"
+
+msgid "Smooth scrolling"
+msgstr "Cuộn mượt"
+
+msgid "Speed"
+msgstr "Tốc độ"
+
+msgid "Slow"
+msgstr "Chậm"
+
+msgid "Fast"
+msgstr "Nhanh"
+
+msgid "Reverse vertical direction"
+msgstr "Đảo chiều cuộn dọc"
+
+msgid "Reverse horizontal direction"
+msgstr "Đảo chiều cuộn ngang"
+
+msgid "The touchpad is not affected."
+msgstr "Không ảnh hưởng tới touchpad."
+
+msgid "Buttons without an action work as usual. The left button can't be changed."
+msgstr "Nút chưa gán hành động vẫn hoạt động như bình thường. Không đổi được nút trái."
+
+msgid "Hold a mouse button and move the mouse. A short press still works as a normal click."
+msgstr "Giữ một nút chuột rồi di chuột. Bấm rồi thả ngay vẫn là cú bấm bình thường."
+
+msgid "Follow the mouse"
+msgstr "Trượt theo tay"
+
+msgid "While you drag, workspaces and the overview move with your hand, like on a touchpad."
+msgstr "Khi kéo, không gian làm việc và màn hình tổng quan trượt theo tay bạn, giống trên touchpad."
+
+msgid "This only works in GNOME on Wayland."
+msgstr "Tính năng này chỉ chạy trong GNOME trên Wayland."
+
+msgid "Running: %s"
+msgstr "Đang chạy: %s"
+
+msgid "No mouse found"
+msgstr "Không tìm thấy chuột"
+
+msgid "The background service is not running."
+msgstr "Dịch vụ chạy nền chưa hoạt động."
+
+msgid "Restore the default settings?"
+msgstr "Khôi phục cài đặt mặc định?"
+
+msgid "Your settings for scrolling, buttons and gestures will be lost."
+msgstr "Cài đặt của bạn về cuộn, nút chuột và cử chỉ sẽ bị mất."
+
+msgid "Restore Defaults"
+msgstr "Khôi phục mặc định"
+
+msgid "Smooth scrolling and touchpad gestures for any mouse."
+msgstr "Cuộn mượt và cử chỉ như touchpad cho mọi loại chuột."
